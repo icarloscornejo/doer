@@ -22,6 +22,8 @@ ${CLAUDE_CONFIG_DIR:-$HOME/.claude}/wk/
     ├── bugfix.json                    # bugfix tickets (schema in skills/bugfix/SKILL.md)
     ├── ticket.md                      # bugfix only: raw Jira description + comments
     ├── ac-draft.json                  # Stage 1 scratch (skills/doer/stages/01-ac.md), deleted at Step 6
+    ├── lesson-issue-<slug>.json       # prepared issue for a general lesson (05-wrapup.md step 2), deleted after the step 2 write
+    ├── lesson-issue-<slug>.json.result # outcome of the send: `attempting` or the final line; kept, it is the resume guard
     └── lock.json                      # per-ticket lock (workspace-guard.md)
 
 ~/Downloads/{TICKET-ID}/               # bugfix only: heavy artifacts
@@ -81,6 +83,12 @@ Read and written only through `lib/helpers/jira.sh` (`set-url`, `set-token-env`,
 Read and written only through `lib/helpers/entrypoints.sh` (`match`, `list`, `save`, `forget`). Per-repo, used by `skills/bugfix/SKILL.md` Stage 3 to recover and offer known investigation entry points for a topic the dev has already mapped in a previous ticket. `captured_from` accumulates the ticket keys that confirmed or extended the entry; a path is validated (`test -f`) at recovery time and dropped/flagged if it no longer exists, since staleness here means the file moved or was renamed, not that the skill's pipeline shape changed.
 
 This is a **different mechanism** from the cross-project lessons pool (`${CLAUDE_PLUGIN_ROOT}/lessons/{slug}.md`): a lesson is narrative (`What happened / Why it matters / Takeaway`) and applies across any repo; an entry point is a structured topic-to-file-path mapping that is only ever valid in this exact checkout, so it lives per-repo in `.doer/`, not in the plugin install.
+
+## Lessons pool and lesson issues
+
+`${CLAUDE_PLUGIN_ROOT}/lessons/{slug}.md` keeps its shape (slug, captured_from, captured_at, skill_version, when_it_applies, then What happened / Why it matters / Takeaway) plus two frontmatter lines written at capture (`05-wrapup.md` step 2): `scope: general|project` and, for a general lesson only, `stage: <1-5>`. A lesson without `scope` (every lesson saved before 7.21.0) is a project lesson. `lessons.sh` only reads `skill_version`, so the new lines change nothing for pruning, and `lessons.sh find` leaves the frontmatter out of its match.
+
+A `general` lesson (about Doer itself) is also reported as an issue on github.com/icarloscornejo/doer by `lib/helpers/lesson-issue.py`, with the user's own `gh` login and only after the user sees the exact text and says yes. `prepare` writes `.doer/tickets/<ID>/lesson-issue-<slug>.json` (action, repo, slug, stage, skill_version, account, number, title, text, sha256), `send` posts exactly that document and writes `lesson-issue-<slug>.json.result`. The privacy gate refuses fenced or inline code, file paths, ticket keys, URLs other than the Doer repo, hostnames and the deny words the caller passes. Known limits: `UTF-8` and Doer's own numbered criterion labels trip the ticket-key rule, and a one-slash path such as `src/main` is not recognised. Duplicates are found only by the line `Lesson id: doer-lesson-<slug>` in the body of an open issue (best effort across machines); no label is used. `metadata.lessons_captured` entries are `{slug, takeaway, scope, issue}` where `issue` is `opened <url>`, `commented <url>`, `declined`, `not-opened: <reason>` or `n/a`.
 
 ## metadata.json (doer ticket)
 

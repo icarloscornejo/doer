@@ -59,7 +59,8 @@ metadata.sh:check-required version-check status list
 cost.sh:enter record unknown sample summary floor
 bounded.sh:run
 jira.sh:detect-token-env extract-keys attachments
-lessons.sh:prune
+lessons.sh:prune find
+lesson-issue.py:prepare send
 har.py:convert list head digest scan splice
 ac-graph.py:validate merge split render-table
 protolog-restore.py:check strip

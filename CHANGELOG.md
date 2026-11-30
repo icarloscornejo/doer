@@ -2,6 +2,16 @@
 
 All notable changes to the Doer Work Kit. Follows SemVer. History for 1.x through 6.9.0 is archived at [`docs/CHANGELOG-archive-6x.md`](./docs/CHANGELOG-archive-6x.md).
 
+## 7.21.0
+
+### Added
+
+- **Lessons about Doer itself open an issue on its GitHub repo (DOER-3).** Wrapup step 2 now classifies every lesson it saves as `scope: general` (about Doer: a stage, a rule, a helper, a skill) or `scope: project` (about the repo being worked on), written in the lesson's frontmatter together with `stage: <1-5>` for a general one. For a general lesson the new `lib/helpers/lesson-issue.py` (`prepare`, `send`) builds an issue from the lesson text, the Doer version and the stage, shows the exact title and text, and posts it to github.com/icarloscornejo/doer only after a yes, with the user's own `gh` login (the token variables `gh` would read from the environment are removed from every call, and the repo is a constant). A project lesson stays in the pool and nothing is sent; lessons saved before this version have no `scope` and count as project lessons.
+- **Privacy gate.** The issue is built from the lesson fields only (never `captured_from`). The helper refuses, with a reason that names only the kind, fenced or inline code, file paths, ticket keys, URLs other than the Doer repo, hostnames and the deny words the wrapup passes (git toplevel name, `origin` owner and name, ticket id and project key). Known limits: `UTF-8` and Doer's own numbered criterion labels look like ticket keys and a one-slash path such as `src/main` is not recognised, so the preview stays the last gate.
+- **No duplicates, by the marker line instead of a label.** Every issue carries the line `Lesson id: doer-lesson-<slug>`. Before opening, the helper lists the open issues of the repo (one request that carries nothing from the lesson) and, if one has that line, posts a "Seen again" comment on it instead. This changes the ticket's acceptance criterion that asked for a slug label: users without triage rights cannot apply labels, a label cut to 50 characters can collide, and a label request would send the slug before the user agrees, so no label is sent or read (approved by KESTRA). Across machines the dedupe is best effort.
+- **Never blocks.** The lesson file is written first. Without a `gh` login, without network, on a duplicate check that cannot finish, or when the user declines, the lesson stays saved and Doer says "issue not opened". A write whose outcome is unknown is never retried: `<prepared>.result` stays `attempting` and a resumed Stage 5 reports it instead of posting twice. `send` refuses a document changed after the preview (`--sha`) or a `gh` account that changed.
+- `lessons.sh find <keyword>` replaces the `grep -li ... | head -5` of Stage 1 and leaves the frontmatter out of the match, so the new `scope:` line cannot push real hits out of the first five.
+
 ## 7.20.0
 
 ### Fixed

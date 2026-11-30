@@ -446,6 +446,10 @@ done
 # shellcheck source=lib/bounded-tests.sh
 . "${REPO_ROOT}/tests/lib/bounded-tests.sh"
 
+# --- DOER-3 lessons about Doer open an issue on its repo (own file, same sourcing model) ---
+# shellcheck source=lib/lesson-issue-tests.sh
+. "${REPO_ROOT}/tests/lib/lesson-issue-tests.sh"
+
 # --- lessons.sh prune ---
 LESSONS_TEST_DIR="$TMPDIR_TEST/lessons"
 mkdir -p "$LESSONS_TEST_DIR"

@@ -522,7 +522,7 @@ DOER_SKILL_MD="$REPO_ROOT/skills/doer/SKILL.md"
 WRAPUP_MD="$REPO_ROOT/skills/doer/stages/05-wrapup.md"
 DOER_FRONT="$(awk 'NR==1&&/^---$/{f=1;next} f&&/^---$/{exit} f' "$DOER_SKILL_MD")"
 DOER_DISPATCH="$(md_section "$DOER_SKILL_MD" '## Entry-point dispatch')"
-np_has "doer frontmatter is version 7.20.0" "$DOER_FRONT" 'version: 7.20.0'
+np_has "doer frontmatter is version 7.21.0" "$DOER_FRONT" 'version: 7.21.0'
 np_has "doer description mentions --no-pr" "$DOER_FRONT" '--no-pr'
 np_has "doer dispatch shows <ID> [--no-pr]" "$DOER_DISPATCH" '<ID> [--no-pr]'
 np_has "doer dispatch mentions --no-pr" "$DOER_DISPATCH" '--no-pr'
@@ -558,7 +558,7 @@ np_closing_line "wrapup has a no-PR closing line without PR wording" "$WRAPUP_TE
 
 BUGFIX_FRONT="$(awk 'NR==1&&/^---$/{f=1;next} f&&/^---$/{exit} f' "$BUGFIX_MD")"
 BUGFIX_TEXT="$(cat "$BUGFIX_MD")"
-np_has "bugfix frontmatter is version 7.20.0" "$BUGFIX_FRONT" 'version: 7.20.0'
+np_has "bugfix frontmatter is version 7.21.0" "$BUGFIX_FRONT" 'version: 7.21.0'
 np_has "bugfix description mentions --no-pr" "$BUGFIX_FRONT" '--no-pr'
 np_has "bugfix Stage 0 mentions --no-pr" "$BUGFIX_STAGE0" '--no-pr'
 np_has "bugfix Stage 0 records no_pr" "$BUGFIX_STAGE0" 'no_pr'
@@ -575,13 +575,56 @@ np_closing_line "bugfix Stage 6 has a no-PR closing line without PR wording" "$B
 np_lacks "bugfix never says open the PR" "$BUGFIX_TEXT" 'open the PR'
 
 PLUGIN_JSON_VERSION="$(jq -r '.version' "$REPO_ROOT/.claude-plugin/plugin.json")"
-if [ "$PLUGIN_JSON_VERSION" = "7.20.0" ]; then pass "no-pr prose: plugin.json version is 7.20.0"; else fail "no-pr prose: plugin.json version is 7.20.0"; fi
+if [ "$PLUGIN_JSON_VERSION" = "7.21.0" ]; then pass "no-pr prose: plugin.json version is 7.21.0"; else fail "no-pr prose: plugin.json version is 7.21.0"; fi
 np_has "README mentions --no-pr" "$(cat "$REPO_ROOT/README.md")" '--no-pr'
-np_has "README states Plugin version 7.20.0" "$(cat "$REPO_ROOT/README.md")" 'Plugin version 7.20.0'
+np_has "README states Plugin version 7.21.0" "$(cat "$REPO_ROOT/README.md")" 'Plugin version 7.21.0'
 CHANGELOG_718="$(awk '/^## 7\.18\.0/{g=1;next} g&&/^## /{exit} g' "$REPO_ROOT/CHANGELOG.md")"
 np_has "CHANGELOG has a 7.18.0 heading" "$(cat "$REPO_ROOT/CHANGELOG.md")" '## 7.18.0'
 np_has "CHANGELOG 7.18.0 entry mentions --no-pr" "$CHANGELOG_718" '--no-pr'
 np_has "CHANGELOG keeps the 7.17.1 heading" "$(cat "$REPO_ROOT/CHANGELOG.md")" '## 7.17.1'
+
+# --- DOER-3: lessons about Doer open an issue on its repo (prose contract on 05-wrapup step 2, 01-ac, state, CHANGELOG) ---
+# The step 2 template holds "## " headings inside a fence, so md_section would cut it short: take the range instead.
+LI_WRAPUP_STEP2="$(awk '/^## 2\./{g=1} /^## 3\./{g=0} g' "$REPO_ROOT/skills/doer/stages/05-wrapup.md")"
+li_prose() { # li_prose <desc> <text> <fixed-string>
+  if printf '%s\n' "$2" | grep -qF -- "$3"; then pass "lesson-issue prose: $1"; else fail "lesson-issue prose: $1" "missing '$3'"; fi
+}
+li_prose_lacks() { # li_prose_lacks <desc> <text> <fixed-string>
+  if printf '%s\n' "$2" | grep -qF -- "$3"; then fail "lesson-issue prose: $1" "found '$3'"; else pass "lesson-issue prose: $1"; fi
+}
+li_prose "step 2 classifies lessons as general or project" "$LI_WRAPUP_STEP2" 'general'
+li_prose "step 2 writes scope: general into the frontmatter" "$LI_WRAPUP_STEP2" 'scope: general'
+li_prose "step 2 writes scope: project into the frontmatter" "$LI_WRAPUP_STEP2" 'scope: project'
+li_prose "step 2 records the stage where a general lesson happened" "$LI_WRAPUP_STEP2" 'stage: <1-5>'
+for existing_key in 'slug:' 'captured_from:' 'captured_at:' 'skill_version:' 'when_it_applies:'; do
+  li_prose "step 2 still lists the $existing_key frontmatter key" "$LI_WRAPUP_STEP2" "$existing_key"
+done
+li_prose "step 2 writes the lesson file before any issue work" "$LI_WRAPUP_STEP2" 'The lesson file is written before any of this'
+li_prose "step 2 runs lesson-issue.py prepare" "$LI_WRAPUP_STEP2" 'lib/helpers/lesson-issue.py" prepare'
+li_prose "step 2 runs lesson-issue.py send" "$LI_WRAPUP_STEP2" 'lib/helpers/lesson-issue.py" send'
+li_prose "step 2 keeps the prepared file under .doer/tickets" "$LI_WRAPUP_STEP2" '.doer/tickets/<TICKET-ID>/lesson-issue-<slug>.json'
+li_prose "step 2 passes the previewed hash to send" "$LI_WRAPUP_STEP2" '--sha'
+li_prose "step 2 passes deny words" "$LI_WRAPUP_STEP2" '--deny'
+li_prose "step 2 shows the title and text verbatim before asking" "$LI_WRAPUP_STEP2" 'title` AND `text` verbatim'
+li_prose "step 2 names the account in a Yes/No question" "$LI_WRAPUP_STEP2" 'post as @'
+li_prose "step 2 treats Other as a decline" "$LI_WRAPUP_STEP2" 'Other'
+li_prose "step 2 says a decline sends nothing" "$LI_WRAPUP_STEP2" 'nothing was sent'
+li_prose "step 2 says an unopened issue is narrated" "$LI_WRAPUP_STEP2" 'issue not opened'
+li_prose "step 2 says the issue never blocks the ticket" "$LI_WRAPUP_STEP2" 'never blocks'
+li_prose "step 2 says only the account and a lesson-free list happen before confirmation" "$LI_WRAPUP_STEP2" 'carrying nothing from the lesson'
+li_prose "step 2 recovers prior results when re-entered" "$LI_WRAPUP_STEP2" 'lesson-issue-*.result'
+li_prose "step 2 reuses a stored result" "$LI_WRAPUP_STEP2" 'stored'
+li_prose "step 2 records scope and issue in lessons_captured" "$LI_WRAPUP_STEP2" '`issue`'
+AC_STEP5="$(md_section "$REPO_ROOT/skills/doer/stages/01-ac.md" '## Step 5.')"
+li_prose "01-ac Step 5 finds lessons with lessons.sh find" "$AC_STEP5" 'lib/helpers/lessons.sh" find'
+li_prose_lacks "01-ac Step 5 no longer greps whole lesson files" "$AC_STEP5" 'grep -li'
+li_prose "state.md documents the scope frontmatter field" "$(cat "$REPO_ROOT/lib/state.md")" 'scope: general|project'
+li_prose "state.md documents the lesson-issue files" "$(cat "$REPO_ROOT/lib/state.md")" 'lesson-issue-<slug>.json'
+CHANGELOG_721="$(awk '/^## 7\.21\.0/{g=1;next} g&&/^## /{exit} g' "$REPO_ROOT/CHANGELOG.md")"
+li_prose "CHANGELOG has a 7.21.0 entry about lesson issues" "$CHANGELOG_721" 'issue'
+li_prose "CHANGELOG 7.21.0 states the dedupe is the marker line, not a label" "$CHANGELOG_721" 'marker'
+li_prose "CHANGELOG 7.21.0 states the label change to the ticket" "$CHANGELOG_721" 'label'
+li_prose "AGENTS.md lists lesson-issue.py" "$(cat "$REPO_ROOT/AGENTS.md")" 'lesson-issue.py'
 
 echo
 echo "Results: $PASS passed, $FAIL failed"

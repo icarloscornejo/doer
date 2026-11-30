@@ -10,11 +10,15 @@ For each `metadata.plan.assumptions` entry, mark `VALIDATED`, `INVALIDATED` (wit
 
 Scan the ticket for lesson signals before asking: the loop hit max iterations or needed 3; Stage 4 returned `RETURN_TO_BUILD`; an assumption was INVALIDATED; a security or data-integrity BLOCKER appeared late. Present any candidates (accept by number, `add: <lesson>`, `edit N: <text>`, or `none`); with no signals, ask once: *"Any lesson worth saving for future tickets? Reply with one, or `none`."*
 
+**Classify each accepted lesson.** `scope: general` when the takeaway is about Doer itself (a stage, a rule, a helper, a skill) and stays true with the project's code removed; `scope: project` when it needs the repo it was working on to make sense. When in doubt, `scope: project`. A general lesson also records `stage: <1-5>`, the Doer stage where it happened. Both go in the frontmatter of the lesson file.
+
 Write each accepted lesson to the GLOBAL pool `${CLAUDE_PLUGIN_ROOT}/lessons/{slug}.md` (English, cross-project):
 
 ```markdown
 ---
 slug: <kebab-case>
+scope: general | project
+stage: <1-5>   (general lessons only)
 captured_from: <TICKET-ID>
 captured_at: <ISO8601>
 skill_version: <this SKILL.md's frontmatter version at capture time, e.g. "7.2.5">
@@ -25,9 +29,20 @@ when_it_applies: <short context>
 ## Takeaway
 ```
 
-Reference them in `metadata.lessons_captured` (`[{slug, takeaway}]`). Drafting reads only metadata and `git log/diff`, never the codebase.
+Reference them in `metadata.lessons_captured` (`[{slug, takeaway, scope, issue}]`). Drafting reads only metadata and `git log/diff`, never the codebase.
 
-Persist steps 1 and 2 together in ONE `metadata.sh write`: `metadata.assumptions_validation` and `metadata.lessons_captured`.
+**General lessons also reach the Doer repo as a GitHub issue**, so Doer can be repaired from real use. A project lesson stays in the pool and nothing is sent. The lesson file is written before any of this, so a failure here can never lose it, and the issue never blocks the ticket. For each `scope: general` lesson, in order:
+
+1. `"${CLAUDE_PLUGIN_ROOT}/lib/helpers/lesson-issue.py" prepare <lesson file> --out .doer/tickets/<TICKET-ID>/lesson-issue-<slug>.json --deny <word>...`. Deny words: the basename of the git toplevel, the owner and name of `origin`, the ticket id, and the project key of the ticket when it has 3 or more characters. It prints one JSON line.
+2. `action: skip`: with a `stored` field the lesson was already posted on an earlier pass, so record `stored` as the lesson's `issue` and say it was already posted; otherwise say plainly "issue not opened: <reason>", record `not-opened: <reason>` as the lesson's `issue` and keep the lesson. Go to the next lesson.
+3. Otherwise show `title` AND `text` verbatim, exactly as they will be sent, and keep the `sha256` printed with them. Ask one Yes/No `AskUserQuestion` that names the account and the action: "post as @<account> to icarloscornejo/doer: open a new issue" or "post as @<account> to icarloscornejo/doer: comment on #<number>". Only the account lookup and one list of the open issues of that repo, carrying nothing from the lesson, ran before this answer. "Other" and No are a decline: say nothing was sent and record `declined`. An edit means editing the lesson file and running `prepare` again, never editing the prepared JSON by hand.
+4. On Yes: `"${CLAUDE_PLUGIN_ROOT}/lib/helpers/lesson-issue.py" send .doer/tickets/<TICKET-ID>/lesson-issue-<slug>.json --sha <sha256 from step 3>`. It prints `opened <url>`, `commented <url>` or `not-opened: <reason>`; record that line as `issue` (`n/a` for project lessons) and tell the dev.
+
+The lesson only counts as sent once `send` printed `opened` or `commented`. An `unconfirmed` result is never retried: tell the dev to check the repo.
+
+**Re-entering step 2 after a pause or a crash.** First list `.doer/tickets/<TICKET-ID>/lesson-issue-*.json` and `lesson-issue-*.result` and keep every slug found there; never invent a new slug for a lesson already prepared. A `.result` with a final line is that lesson's `issue` and is never sent again; an empty or `attempting` one means an earlier send may have reached GitHub, so tell the dev to check the repo and send nothing. The `.result` files stay in `.doer/`; the `lesson-issue-*.json` files are deleted after the write below.
+
+Persist steps 1 and 2 together in ONE `metadata.sh write`: `metadata.assumptions_validation` and `metadata.lessons_captured`, after every prompt above has finished.
 
 ## 3. Docs check (lightweight)
 
