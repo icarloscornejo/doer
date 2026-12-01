@@ -2,7 +2,19 @@
 
 Doer learns from its own runs. Every night a job reads what happened the day before, tags the problems it finds, and proposes what to change as a branch for a human to accept or drop. This repo is public, so the one rule everything bends around is: **nothing a model writes as free text ever reaches git.**
 
-The dream ships in two releases. The state half (`lib/helpers/dream_state.py`, this page's sections "Branch", "Files", "Privacy", "Recovery") lands first, with its own tests, and takes a "night" file. The model half (reading transcripts and tickets, calling `claude -p`, the nightly entry point and the scheduling example) lands in the next release.
+The dream ships in two halves. The state half (`lib/helpers/dream_state.py`, sections "Branch", "Files", "Privacy", "Recovery") takes a "night" file and publishes it. The runner half (`lib/helpers/dream.py`, sections "Runner" and "Preconditions") reads the day, calls `claude -p` and hands a night to the state half. `dream.py` is the entry point to schedule; the README has a launchd example.
+
+## Runner
+
+`dream.py [--date YYYY-MM-DD] [--repo PATH] [--analyzer-model haiku] [--organizer-model sonnet] [--effort low] [--max-calls 30] [--dry-run]`. The date defaults to yesterday, local time. The home is fixed to the personal profile (`~/.claude-me`); a path with a `.claude-in` component in any letter case, or anything that resolves into the work profile (which may itself be a link), is refused at every level before it is listed or opened. Links, hard links and paths that leave their root are skipped and counted, never read.
+
+- **Units.** One unit per transcript with text on the date (`projects/*/*.jsonl` of the personal profile, tool calls and results never read, at most 12,000 characters) and one per Doer ticket whose stage 5 closed that date (structural counts only: no id, title, branch or text). The dream's own sessions are recognised by a marker line and skipped. `--dry-run` prints the selection and stops: it writes nothing, takes no lock and calls no model.
+- **Calls.** `claude -p` with `--safe-mode`, no tools (`--tools ""`), the input on stdin only, a fresh working directory, a scrubbed environment of five variables and a private temp dir under the reports directory. A failed, timed out or error call stops the run and nothing is published. Replies are checked against the closed vocabulary; what does not fit is dropped and counted.
+- **Order.** Checks, lock, then the state half's `precheck` (an existing night or a backfill ends the run before any transcript is read), then units, then the analyzers, then one organizer call, then the state half's `apply`.
+
+## Preconditions
+
+`--safe-mode` keeps the managed policy hooks of the personal profile, and the script cannot check them: before enabling the launchd job, verify that the managed policy hooks and commands that apply to the personal profile cannot read the work profile. The selected personal text (transcripts of the day) is sent to the inference service under the personal account. With no `origin/main`, the fallback assumes a local `main` that is fit to publish.
 
 ## How it works
 

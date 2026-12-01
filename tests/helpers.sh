@@ -581,6 +581,10 @@ new_scratch_repo() { # new_scratch_repo <dir> <default-branch>: init + one base 
 # shellcheck source=lib/dream-state-tests.sh
 . "${REPO_ROOT}/tests/lib/dream-state-tests.sh"
 
+# --- DOER-8b nightly dream, runner half: dream.py (own file; sourced here because it needs new_scratch_repo) ---
+# shellcheck source=lib/dream-tests.sh
+. "${REPO_ROOT}/tests/lib/dream-tests.sh"
+
 new_scratch_repo "$GC_DIR" main
 cd "$GC_DIR" || exit 1
 

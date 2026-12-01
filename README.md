@@ -94,6 +94,29 @@ repo, reads the ones that apply before it plans.
 **Your token stays yours.** The Jira token is read from an env var and never
 written to disk.
 
+## Nightly dream
+
+Doer can learn from its own runs: every night `lib/helpers/dream.py` reads the day's sessions and closed tickets of your personal Claude profile, tags the problems it finds and publishes a branch `dream/YYYY-MM-DD` with learnings and proposals for you to merge or delete (see [the design](docs/dream.md)). Nothing is installed for you (the scheduler job is yours to add); to schedule it with launchd, save this as `~/Library/LaunchAgents/doer.dream.plist` (use the absolute paths of your Python 3.9 or later and your checkout) and load it:
+
+```xml
+<plist version="1.0"><dict>
+  <key>Label</key><string>doer.dream</string>
+  <key>ProgramArguments</key><array>
+    <string>/usr/local/bin/python3</string>
+    <string>/path/to/doer/lib/helpers/dream.py</string>
+    <string>--repo</string><string>/path/to/doer</string>
+  </array>
+  <key>EnvironmentVariables</key><dict>
+    <key>PATH</key><string>/usr/local/bin:/usr/bin:/bin:/path/to/dir/with/claude</string>
+  </dict>
+  <key>StartCalendarInterval</key><dict>
+    <key>Hour</key><integer>2</integer><key>Minute</key><integer>0</integer>
+  </dict>
+</dict></plist>
+```
+
+Before you enable it, check that the managed policy hooks and commands that apply to your personal profile cannot read the work profile: `--safe-mode` keeps them and the script cannot check. A failed night is recovered by running `dream.py --date YYYY-MM-DD` again before the next scheduled run; after that it can no longer be recovered. `dream.py --dry-run` shows what would be read and writes nothing.
+
 ## Learn more
 
 - [Commands in detail](docs/commands.md): setup, the 5 stages of `doer`, the 7
@@ -106,4 +129,4 @@ written to disk.
 
 ---
 
-<p align="center"><sub>Plugin version 7.27.0. MIT licensed.</sub></p>
+<p align="center"><sub>Plugin version 7.28.0. MIT licensed.</sub></p>

@@ -2,6 +2,18 @@
 
 All notable changes to the Doer Work Kit. Follows SemVer. History for 1.x through 6.9.0 is archived at [`docs/CHANGELOG-archive-6x.md`](./docs/CHANGELOG-archive-6x.md).
 
+## 7.28.0
+
+### Added
+
+- **The nightly dream runs (DOER-8, part b).** `lib/helpers/dream.py` reads one local day of the personal profile, the transcripts with text on that date and the Doer tickets whose stage 5 closed that day (structural counts only), calls `claude -p` once per unit on a cheap model and once for the organizer, each with no tools, the input on stdin only, `--safe-mode`, a fresh working directory and a scrubbed environment, and hands the validated tallies and statuses to `dream_state.py`, which publishes `dream/YYYY-MM-DD`. A failed, timed out or error call stops the run and nothing is published; a reply outside the closed vocabulary is dropped and counted. `--dry-run` prints the selection and writes nothing.
+- **The work profile stays out.** A path with a `.claude-in` component in any letter case, or that resolves into the work profile (even through a link), is refused at every level before it is listed or opened; links, hard links and escapes are skipped and counted. Every temporary file lives in a private directory under the reports directory, whatever `TMPDIR` says. A run takes its lock and checks the night before it reads a transcript, so a rerun, a backfill or a missing parent read nothing.
+- **Scheduling.** The README shows a launchd example (02:00) and says the job is not installed by anything here; a failed night is recovered by rerunning its `--date` before the next scheduled run. `docs/dream.md` states the preconditions: `--safe-mode` keeps the managed policy hooks of the personal profile, which the script cannot check, and the day's selected text goes to the inference service under the personal account.
+
+### Known limits
+
+- A ticket is analyzed only on the date its stage 5 closed, and a transcript that spans midnight is one unit per day. A total cost of 10**6 or more is reported as 0 and counted as missing.
+
 ## 7.27.0
 
 ### Added
