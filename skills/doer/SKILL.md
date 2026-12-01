@@ -12,7 +12,7 @@ description: >-
   branch that merges straight to its base branch: no PR description, and the closing line
   says merge and push. For bug triage from a Jira ticket use /wk:bugfix instead.
   For locale or Jira config use /wk:setup, /wk:locale, or /wk:jira instead.
-version: 7.24.0
+version: 7.25.0
 user-invocable: true
 allowed-tools: [Read, Write, Edit, Grep, Glob, Bash, AskUserQuestion, Agent, Skill, EnterPlanMode, ExitPlanMode]
 ---
@@ -90,5 +90,5 @@ Sub-agents receive the relevant `metadata.json` slices inlined in their prompt (
 
 - **Agent error:** narrate it, end turn; the user decides (retry max 3, or pause).
 - **Git failure:** narrate, present options (resolve manually, pause, abort stage).
-- **Test command unknown:** ask once, persist as `metadata.test_command` via a single `metadata.sh write`.
+- **Test command unknown:** run `"${CLAUDE_PLUGIN_ROOT}/lib/helpers/stack-detect.sh" detect` first (Rust, SwiftPM and Xcode layouts), offer its non-null commands as the proposal and narrate its `missing_tools` (with their install hints) and `problems`; otherwise ask once. Persist the confirmed commands as `metadata.test_command` (and `lint_command` / `typecheck_command`) via a single `metadata.sh write`.
 - **Halt signal:** narrate current position and stop. Resume later with `/doer <ID>`.

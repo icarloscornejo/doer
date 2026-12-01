@@ -196,6 +196,24 @@ printf '    println("PROTOLOG - x"); updateBusinessState();\n' > post_semi_trap.
 python3 "$PROTOLOG_RESTORE" check post_semi_trap.kt parent_empty.java > /dev/null 2>&1
 assert_eq "protolog-restore.py check: a second statement after the semicolon is still Check B" "2" "$?"
 
+# DOER-9: the Rust and Swift call forms protologs may write are standalone lines
+# too, so check accepts them and strip removes them like the other stacks.
+printf 'fn a() {\n    let x = 1;\n}\n' > parent.rs
+for rust_call in 'eprintln!("PROTOLOG - x");' 'log::info!("PROTOLOG - x={}", x);' 'tracing::info!("PROTOLOG - x");'; do
+  printf 'fn a() {\n    let x = 1;\n    %s\n}\n' "$rust_call" > post_call.rs
+  python3 "$PROTOLOG_RESTORE" check post_call.rs parent.rs > /dev/null 2>&1
+  assert_eq "protolog-restore.py check: Rust '${rust_call%%(*}' is a standalone line" "0" "$?"
+  assert_eq "protolog-restore.py strip: Rust '${rust_call%%(*}' removes the line exactly" "$(cat parent.rs)" "$(python3 "$PROTOLOG_RESTORE" strip post_call.rs 2>/dev/null)"
+done
+printf 'func a() {\n    let x = 1\n}\n' > parent.swift
+printf 'func a() {\n    let x = 1\n    Logger().notice("PROTOLOG - x=\\(x, privacy: .public)")\n}\n' > post_logger.swift
+python3 "$PROTOLOG_RESTORE" check post_logger.swift parent.swift > /dev/null 2>&1
+assert_eq "protolog-restore.py check: Swift Logger().notice with a privacy interpolation is standalone" "0" "$?"
+assert_eq "protolog-restore.py strip: Swift Logger().notice removes the line exactly" "$(cat parent.swift)" "$(python3 "$PROTOLOG_RESTORE" strip post_logger.swift 2>/dev/null)"
+printf 'fn a() {\n    eprintln!("PROTOLOG - x"); do_work();\n}\n' > post_rs_trap.rs
+python3 "$PROTOLOG_RESTORE" check post_rs_trap.rs parent.rs > /dev/null 2>&1
+assert_eq "protolog-restore.py check: work glued after eprintln! is still Check B" "2" "$?"
+
 # Parens and an escaped quote inside the message itself: still standalone.
 printf 'fun a() {\n    val x = 1\n    println("PROTOLOG - result=(${x.y()})")\n}\n' > post_parens.kt
 python3 "$PROTOLOG_RESTORE" check post_parens.kt parent.kt > /dev/null 2>&1

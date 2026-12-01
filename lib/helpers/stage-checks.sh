@@ -418,26 +418,29 @@ case "$CMD" in
     INFO="[]"
     MISSING="[]"
 
-    TEST_CMD="$(jq -r '.test_command // empty' "$TARGET")"
-    if [ -z "$TEST_CMD" ]; then
-      MISSING="$(printf '%s' "$MISSING" | jq '. + ["test_command"]')"
-    elif ! sh -c "$TEST_CMD" >/dev/null 2>&1; then
-      BLOCKERS="$(printf '%s' "$BLOCKERS" | jq '. + [{kind: "tests", detail: "test command failed"}]')"
-    fi
-
-    LINT_CMD="$(jq -r '.lint_command // empty' "$TARGET")"
-    if [ -z "$LINT_CMD" ]; then
-      MISSING="$(printf '%s' "$MISSING" | jq '. + ["lint_command"]')"
-    elif ! sh -c "$LINT_CMD" >/dev/null 2>&1; then
-      BLOCKERS="$(printf '%s' "$BLOCKERS" | jq '. + [{kind: "lint", detail: "lint command failed"}]')"
-    fi
-
-    TYPECHECK_CMD="$(jq -r '.typecheck_command // empty' "$TARGET")"
-    if [ -z "$TYPECHECK_CMD" ]; then
-      MISSING="$(printf '%s' "$MISSING" | jq '. + ["typecheck_command"]')"
-    elif ! sh -c "$TYPECHECK_CMD" >/dev/null 2>&1; then
-      BLOCKERS="$(printf '%s' "$BLOCKERS" | jq '. + [{kind: "typecheck", detail: "typecheck command failed"}]')"
-    fi
+    # run_gate <kind> <label> <metadata key>: a failed command is a BLOCKER of that kind. When a
+    # toolchain binary it uses is not on PATH (any non-zero exit, a missing cargo component does not
+    # exit 127), the detail names the tool and its install hint instead of the generic text.
+    run_gate() {
+      local command_text gate_rc=0 missing_rc=0 missing_out
+      command_text="$(jq -r --arg k "$3" '.[$k] // empty' "$TARGET")"
+      if [ -z "$command_text" ]; then
+        MISSING="$(printf '%s' "$MISSING" | jq --arg k "$3" '. + [$k]')"
+        return 0
+      fi
+      sh -c "$command_text" >/dev/null 2>&1 || gate_rc=$?
+      [ "$gate_rc" -ne 0 ] || return 0
+      missing_out="$("$HERE/stack-detect.sh" missing "$command_text" 2>/dev/null)" || missing_rc=$?
+      if [ "$missing_rc" -eq 1 ] && [ -n "$missing_out" ]; then
+        missing_out="tool missing: $(printf '%s' "$missing_out" | paste -sd ';' - | sed 's/;/; /g')"
+      else
+        missing_out="$2 command failed"
+      fi
+      BLOCKERS="$(printf '%s' "$BLOCKERS" | jq --arg k "$1" --arg d "$missing_out" '. + [{kind: $k, detail: $d}]')"
+    }
+    run_gate tests test test_command
+    run_gate lint lint lint_command
+    run_gate typecheck typecheck typecheck_command
 
     # --no-renames so a renamed test shows both old and new paths against plan.files.
     DIFF_FILES="$(git -c core.quotePath=false diff --no-renames "$BASE"...HEAD --name-only -- . ':(exclude).doer/**')" || {

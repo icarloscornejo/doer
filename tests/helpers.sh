@@ -454,6 +454,10 @@ done
 # shellcheck source=lib/hard-stops-tests.sh
 . "${REPO_ROOT}/tests/lib/hard-stops-tests.sh"
 
+# --- DOER-9 Rust and Swift stacks: stack-detect.sh and the missing-tool detail (own file, same sourcing model) ---
+# shellcheck source=lib/stack-detect-tests.sh
+. "${REPO_ROOT}/tests/lib/stack-detect-tests.sh"
+
 # --- lessons.sh prune ---
 LESSONS_TEST_DIR="$TMPDIR_TEST/lessons"
 mkdir -p "$LESSONS_TEST_DIR"

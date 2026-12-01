@@ -192,7 +192,9 @@ FORBIDDEN:
              .also { println("PROTOLOG - [${Thread.currentThread().name}] ClassName.fn: result=$it") }
 
 3. Adding helpers, factories, or any extra function. The only permitted change
-   is println/print/console.log lines (standalone or standalone `.also {}`).
+   is a PROTOLOG call from the per-extension table below: println, print,
+   console.log, or the Rust eprintln!/log::info!/tracing::info! and Swift
+   Logger().notice forms (standalone, or standalone `.also {}`).
 
 4. Modifying existing business logic, imports, or comments.
 
@@ -364,11 +366,20 @@ Detect the language by file extension and use EXACTLY:
 
   .kt / .kts   ->  println("PROTOLOG - <message>")
   .java        ->  System.out.println("PROTOLOG - <message>")
-  .swift       ->  print("PROTOLOG - <message>")
+  .swift       ->  print("PROTOLOG - <message>"), or exactly
+                   Logger().notice("PROTOLOG - <message> \(value, privacy: .public)")
+                   only when the file already calls the os Logger (it has
+                   `import os` or `import OSLog` and no `import Logging`: swift-log's
+                   Logger(label:) has no no-argument init, so Logger() would not
+                   compile there). The compile pass has no retry: when unsure, print.
   .ts/.tsx/.js ->  console.log("PROTOLOG - <message>")
   .py          ->  print("PROTOLOG - <message>")
   .go          ->  fmt.Println("PROTOLOG - <message>")
-  .rs          ->  println!("PROTOLOG - <message>");
+  .rs          ->  eprintln!("PROTOLOG - <message>");
+                   or, only when the file already references that crate, the full
+                   path form log::info!("PROTOLOG - <message>"); or
+                   tracing::info!("PROTOLOG - <message>"); (full path so no import is
+                   added; never a bare info!(...) and never info!{...})
   .rb          ->  puts "PROTOLOG - <message>"
 
 The message MUST start with the literal "PROTOLOG - " (with trailing space).
@@ -376,7 +387,9 @@ Standard message format: `[thread] ClassName.functionName: description key=value
 One println per call site. Values go inside the string via interpolation.
 
 NEVER use the app's logging framework (Timber, log4j, structlog, winston,
-direct Logcat, etc.). Use ONLY the language's basic stdout.
+direct Logcat, etc.). Use ONLY the language's basic stdout. The only exceptions
+are the exact Rust (log::info!, tracing::info!) and Swift (Logger().notice) calls
+in the table above, which are cleaned up like any other PROTOLOG line.
 
 == SINGLE-PASS COMPILE VERIFICATION (exactly 1 compile, no retries) ==
 
@@ -530,6 +543,10 @@ After the agent returns:
   adb logcat System.out:D *:S | grep "PROTOLOG - "
   ```
   (Fallback: Android Studio Logcat with filter `PROTOLOG - `)
+  Rust: `eprintln!` lines print to stderr; `log::info!` and `tracing::info!` only show
+  when the app has a logger or subscriber enabled at info level. Swift: `print` shows in
+  the Xcode console; `Logger().notice` lines show in Console.app or with
+  `log stream --predicate 'eventMessage CONTAINS "PROTOLOG"'`.
 - Remind at the end:
   *"When you are done testing, run `/wk:protologs cleanup` to remove everything without a trace."*
 

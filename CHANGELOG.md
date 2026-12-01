@@ -2,6 +2,20 @@
 
 All notable changes to the Doer Work Kit. Follows SemVer. History for 1.x through 6.9.0 is archived at [`docs/CHANGELOG-archive-6x.md`](./docs/CHANGELOG-archive-6x.md).
 
+## 7.25.0
+
+### Added
+
+- **Rust and Swift repos get proposed gate commands (DOER-9).** The new `lib/helpers/stack-detect.sh detect [<repo root>]` looks at the root and at `src-tauri` and prints the commands Doer offers before it asks for them (`SKILL.md`, Stage 1 prior work and Stage 3 `missing[]`). Rust (`Cargo.toml`): `cargo test`, `cargo clippy -- -D warnings && cargo fmt --check`, `cargo check`. SwiftPM (`Package.swift`): `swift test`, `swift build`, and `swift-format lint --strict --recursive .` (`swiftformat --lint .` when the repo has a `.swiftformat`). Xcode (an `.xcworkspace` or `.xcodeproj` with no `Package.swift`, the workspace first): `xcodebuild test` with the first scheme from `xcodebuild -list -json` and the first available iPhone or iPad from `xcrun simctl`, every value single-quoted; no typecheck, since `xcodebuild test` builds. A `src-tauri` stack is wrapped as `(cd src-tauri && ...)` and several stacks are joined with `&&`. The output also carries `missing_tools` (tool and install hint) and `problems`.
+- **A missing tool is named, never a pass.** When `xcodebuild`, a scheme or a simulator cannot be found, the Xcode `test_command` is `null` and `problems` says why (no simulator: install a runtime in Xcode > Settings > Components). For Rust and Swift a missing tool stays in the proposal so the gate fails loudly. `stack-detect.sh missing <command>` lists the known tools a command uses that are not on PATH, and `stage-checks.sh pre-review` calls it on any non-zero exit, so the BLOCKER detail reads `tool missing: cargo: install Rust with rustup: https://rustup.rs` (a missing `cargo clippy` or `cargo fmt` component does not exit 127). The blocker kind and the streak keys are unchanged.
+- **protologs writes and cleans Rust and Swift calls.** Rust: `eprintln!("PROTOLOG - ...")`, or `log::info!` / `tracing::info!` (full path, no import) when the file already references that crate. Swift: `print`, or `Logger().notice(... privacy: .public)` only when the file already calls the os `Logger` (never with `import Logging`). `hooks/protolog-restore.py` knows the four new call prefixes, so the integrity guard and cleanup treat them like the other stacks; FORBIDDEN rule 3 and the "no logging framework" rule name the exceptions.
+
+### Known limits
+
+- Everything here is tested with stubbed tools and invented layouts; this was not run against a real `cargo`, `swift-format` or Xcode. The `xcodebuild -list -json` and `simctl` JSON shapes, `swift-format --strict` exit codes and whether `--recursive .` walks `.build` are assumptions.
+- Only the repo root and `src-tauri` are looked at (no Cargo workspace members elsewhere). The first Xcode scheme may have no test action (a Pods scheme); the dev confirms the proposal. `command -v` cannot see a tool that exists but is broken (the Command Line Tools `xcodebuild` shim, rustup's `cargo-clippy` stub without the component): the gate is still a BLOCKER, with the generic detail.
+- A `missing[]` command that `detect` returns null for is asked at most once because the rule is written in `03-build.md`, not stored in the ticket.
+
 ## 7.24.0
 
 ### Added

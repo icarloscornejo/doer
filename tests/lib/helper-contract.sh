@@ -58,6 +58,7 @@ stage-checks.sh:plan pre-review budget streak credentials scope stop recheck
 metadata.sh:check-required version-check status list
 cost.sh:enter record unknown sample summary sum floor
 bounded.sh:run
+stack-detect.sh:detect missing
 jira.sh:detect-token-env extract-keys attachments
 lessons.sh:prune find
 lesson-issue.py:prepare send
