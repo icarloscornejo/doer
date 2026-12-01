@@ -150,7 +150,7 @@ li_refuse() { # <name> <expected-kind> <leak-needle> <text> [extra prepare args]
   li_new_case
   li_general "$text" "$@"
   assert_eq "lesson-issue privacy: $name is refused" "skip" "$(li_field action)"
-  case "$(li_field reason)" in *"$kind"*) pass "lesson-issue privacy: $name reason names '$kind'" ;; *) fail "lesson-issue privacy: $name reason names '$kind'" "got: $(li_field reason)" ;; esac
+  assert_eq "lesson-issue privacy: $name reason is exactly the kind" "privacy: $kind" "$(li_field reason)"
   case "$(li_field reason)" in *"$needle"*) fail "lesson-issue privacy: $name reason leaks the match" ;; *) pass "lesson-issue privacy: $name reason does not echo the match" ;; esac
   assert_eq "lesson-issue privacy: $name makes zero gh calls" "0" "$(li_calls)"
 }
@@ -160,12 +160,12 @@ li_refuse "absolute path" "path" "someone" "It lived in /Users/someone/work/app 
 li_refuse "relative multi-segment path" "path" "NetworkClient" "The file app/src/main/NetworkClient was touched."
 li_refuse "path with an extension" "path" "settings" "The file config/settings.json was touched."
 li_refuse "windows path" "path" "Projects" 'It lived in C:\Projects\App and failed.'
-li_refuse "ticket key" "ticket" "XYZ-77" "It happened on XYZ-77 in the last sprint."
+li_refuse "ticket key" "ticket key" "XYZ-77" "It happened on XYZ-77 in the last sprint."
 li_refuse "foreign url" "url" "example.org" "See https://example.org/page for details."
 li_refuse "hostname" "hostname" "atlassian" "It was posted to acme.atlassian.net yesterday."
-li_refuse "deny word" "deny" "Contoso" "The Contoso app failed twice." --deny contoso
-li_refuse "deny word inside the slug" "deny" "resume-repeats-step" "Plain text." --deny repeats
-li_refuse "ticket key inside an allowed url tail" "ticket" "ABC-123" "See https://github.com/icarloscornejo/doer/issues?q=ABC-123 for it."
+li_refuse "deny word" "deny word" "Contoso" "The Contoso app failed twice." --deny contoso
+li_refuse "deny word inside the slug" "deny word" "resume-repeats-step" "Plain text." --deny repeats
+li_refuse "ticket key inside an allowed url tail" "ticket key" "ABC-123" "See https://github.com/icarloscornejo/doer/issues?q=ABC-123 for it."
 
 li_pass() { # <name> <text> [extra prepare args]
   local name="$1" text="$2"; shift 2
@@ -196,15 +196,49 @@ case "$list_line" in *"-R $LI_REPO"*) pass "lesson-issue: the list call targets 
 case "$list_line" in *"--state open"*"--limit 1000"*|*"--limit 1000"*"--state open"*) pass "lesson-issue: the list call is open issues, limit 1000" ;; *) fail "lesson-issue: the list call is open issues, limit 1000" "$list_line" ;; esac
 case "$list_line" in *resume-repeats-step*|*"--label"*|*"--search"*|*"wrapup"*) fail "lesson-issue: the list call carries no lesson data" "$list_line" ;; *) pass "lesson-issue: the list call carries no slug, label, search or lesson text" ;; esac
 
-# --- dedupe by the marker line only, matched locally ---
+# --- dedupe: only a body in the helper's own format counts, matched locally ---
+# Pieces of the body prepare writes for li_general's lesson; negatives are made by changing one piece.
+LI_CTX='Context: Resuming a ticket in the wrapup stage.'
+LI_S1=$'## What happened\nThe wrapup ran twice after a resume.'
+LI_S2=$'## Why it matters\nA resumed wrapup repeated a step.'
+LI_S3=$'## Takeaway\nCheck the saved state before repeating a step.'
+LI_STAMP='Doer 7.3.0, stage 5'
+li_marker() { printf 'Lesson id: doer-lesson-%s' "${1:-resume-repeats-step}"; }
+li_join() { # blocks joined by one blank line, like the helper does
+  local joined="$1"; shift
+  local block
+  for block in "$@"; do joined+=$'\n\n'"$block"; done
+  printf '%s' "$joined"
+}
+li_final_block() { printf '%s\n%s' "$LI_STAMP" "$(li_marker "${1:-}")"; }
+LI_VALID_BODY="$(li_join "$LI_CTX" "$LI_S1" "$LI_S2" "$LI_S3" "$(li_final_block)")"
+li_serve() { jq -n --argjson number "$1" --arg body "$2" '[{number: $number, body: $body}]' > "$LI_DIR/issues.json"; }
+li_dedupe() { # <name> <expected-action> <body>: the issue list holds one issue (#7) with this body
+  li_new_case
+  li_serve 7 "$3"
+  li_general "The wrapup ran twice after a resume."
+  assert_eq "lesson-issue dedupe: $1" "$2" "$(li_field action)"
+}
+li_roundtrip() { # <name> <lesson text>: the issue the helper would open for this lesson is found again
+  li_new_case
+  li_general "$2"
+  local opened_text; opened_text="$(li_field text)"
+  li_serve 7 "$opened_text"
+  li_prepare
+  assert_eq "lesson-issue dedupe: $1" "comment:7" "$(li_field action):$(li_field number)"
+}
 li_new_case
-printf '[{"number":7,"body":"intro\\r\\nLesson id: doer-lesson-resume-repeats-step\\r\\nmore"}]' > "$LI_DIR/issues.json"
+li_general "The wrapup ran twice after a resume."
+assert_eq "lesson-issue dedupe: the fixture body is exactly what prepare writes" "$LI_VALID_BODY" "$(li_field text)"
+li_new_case
+li_serve 7 "${LI_VALID_BODY//$'\n'/$'\r\n'}"
 li_general "The wrapup ran twice after a resume."
 assert_eq "lesson-issue dedupe: an issue with the marker is a comment" "comment" "$(li_field action)"
 assert_eq "lesson-issue dedupe: the comment targets that issue (CRLF body)" "7" "$(li_field number)"
 case "$(li_field text)" in "Seen again."*"Doer 7.3.0, stage 5"*"Lesson id: doer-lesson-resume-repeats-step"*) pass "lesson-issue dedupe: the comment text carries the version and marker lines" ;; *) fail "lesson-issue dedupe: the comment text carries the version and marker lines" "$(li_field text)" ;; esac
 li_new_case
-printf '[{"number":8,"body":"Lesson id: doer-lesson-resume-repeats-step-and-more"},{"number":9,"body":"labelled but no marker"}]' > "$LI_DIR/issues.json"
+jq -n --arg longer "$(li_join "$LI_CTX" "$LI_S1" "$(li_final_block resume-repeats-step-and-more)")" \
+  '[{number: 8, body: $longer}, {number: 9, body: "labelled but no marker"}]' > "$LI_DIR/issues.json"
 li_general "The wrapup ran twice after a resume."
 assert_eq "lesson-issue dedupe: a longer slug marker and an unmarked issue do not match" "open" "$(li_field action)"
 li_new_case
@@ -216,6 +250,117 @@ li_new_case
 jq -n -c '[range(1000) | {number: ., body: "x"}]' > "$LI_DIR/issues.json"
 li_general "The wrapup ran twice after a resume."
 assert_eq "lesson-issue dedupe: exactly 1000 open issues is a skip (possibly truncated)" "skip" "$(li_field action)"
+
+# positives: the helper's own body is found again, however the lesson text is shaped
+li_dedupe "the helper's own body is a duplicate" "comment" "$LI_VALID_BODY"
+li_dedupe "trailing newlines on the issue body do not matter" "comment" "$LI_VALID_BODY"$'\n\n'
+li_roundtrip "a section with two paragraphs and a doubled blank line round-trips" $'Para one.\n\n\nPara two.'
+li_roundtrip "a section that quotes the marker line as content round-trips" $'Line.\nLesson id: doer-lesson-resume-repeats-step\nmore'
+li_roundtrip "an indented heading as the first body line round-trips" $'  ## Notes\nbody'
+li_new_case
+printf -- '---\nslug: resume-repeats-step\nscope: general\nstage: 5\nskill_version: "7.3.0"\n---\n## Takeaway\nOnly one section.\n' > "$LI_DIR/lesson.md"
+li_prepare
+li_sparse_text="$(li_field text)"
+li_serve 7 "$li_sparse_text"
+li_prepare
+assert_eq "lesson-issue dedupe: a single section and no context round-trips" "comment:7" "$(li_field action):$(li_field number)"
+# negatives: each differs from the helper's format in one piece, so each opens a new issue
+li_dedupe "the old shape (intro, marker, more text) is not a duplicate" "open" $'intro\r\nLesson id: doer-lesson-resume-repeats-step\r\nmore'
+li_dedupe "a marker alone is not a duplicate" "open" "$(li_marker)"
+li_dedupe "a stamp and marker with no section is not a duplicate" "open" "$(li_final_block)"
+li_dedupe "text after the marker is not a duplicate" "open" "$LI_VALID_BODY"$'\nextra'
+li_dedupe "a second marker line before the final marker is not a duplicate" "open" "$(li_join "$LI_CTX" "$LI_S1" "$LI_S2" "$LI_S3" "$LI_STAMP"$'\n'"$(li_marker)"$'\n'"$(li_marker)")"
+li_dedupe "an unknown heading before the first section is not a duplicate" "open" "$(li_join "$LI_CTX" $'## Notes\nx' "$LI_S1" "$LI_S2" "$LI_S3" "$(li_final_block)")"
+li_dedupe "an unknown heading line after a paragraph is not a duplicate" "open" "$(li_join "$LI_CTX" "$LI_S1"$'\n## Notes\nmore' "$LI_S2" "$LI_S3" "$(li_final_block)")"
+li_dedupe "sections out of order are not a duplicate" "open" "$(li_join "$LI_CTX" "$LI_S2" "$LI_S1" "$LI_S3" "$(li_final_block)")"
+li_dedupe "a repeated heading is not a duplicate" "open" "$(li_join "$LI_CTX" "$LI_S1" "$LI_S1" "$LI_S3" "$(li_final_block)")"
+# (a heading directly followed by another heading reads as content by design, so the empty section sits last)
+li_dedupe "an empty last section is not a duplicate" "open" "$(li_join "$LI_CTX" "$LI_S1" "$LI_S2" '## Takeaway' "$(li_final_block)")"
+li_dedupe "a whitespace-only section is not a duplicate" "open" "$(li_join "$LI_CTX" $'## What happened\n   ' "$LI_S2" "$LI_S3" "$(li_final_block)")"
+li_dedupe "a Seen again block in front is not a duplicate" "open" $'Seen again.\n\n'"$LI_VALID_BODY"
+li_dedupe "an intro paragraph before the first section is not a duplicate" "open" "$(li_join "$LI_CTX" "An intro paragraph." "$LI_S1" "$LI_S2" "$LI_S3" "$(li_final_block)")"
+li_dedupe "a context with no blank line after it is not a duplicate" "open" "$(li_join "$LI_CTX"$'\n'"$LI_S1" "$LI_S2" "$LI_S3" "$(li_final_block)")"
+li_dedupe "an empty context is not a duplicate" "open" "$(li_join 'Context: ' "$LI_S1" "$LI_S2" "$LI_S3" "$(li_final_block)")"
+li_dedupe "a padded context is not a duplicate" "open" "$(li_join 'Context:  Resuming a ticket in the wrapup stage.' "$LI_S1" "$LI_S2" "$LI_S3" "$(li_final_block)")"
+li_dedupe "a doubled blank line before the stamp is not a duplicate" "open" "$(li_join "$LI_CTX" "$LI_S1" "$LI_S2" "$LI_S3"$'\n' "$(li_final_block)")"
+li_dedupe "a doubled blank line between sections is not a duplicate" "open" "$(li_join "$LI_CTX" "$LI_S1"$'\n' "$LI_S2" "$LI_S3" "$(li_final_block)")"
+li_dedupe "an invalid stamp is not a duplicate" "open" "$(li_join "$LI_CTX" "$LI_S1" "$LI_S2" "$LI_S3" $'Doer x, stage 9\n'"$(li_marker)")"
+li_dedupe "a padded marker line is not a duplicate" "open" "$LI_VALID_BODY "
+li_dedupe "another slug's body is not a duplicate" "open" "$(li_join "$LI_CTX" "$LI_S1" "$LI_S2" "$LI_S3" "$(li_final_block some-other-slug)")"
+li_new_case
+printf -- '---\nslug: resume-repeats-step\nscope: general\nstage: 5\nskill_version: "7.3.0"\n---\n## What happened\n\n## Why it matters\n   \n## Takeaway\n' > "$LI_DIR/lesson.md"
+li_prepare
+assert_eq "lesson-issue: a lesson with no section text is a skip" "skip" "$(li_field action)"
+case "$(li_field reason)" in *"no sections"*) pass "lesson-issue: the no-sections reason is explicit" ;; *) fail "lesson-issue: the no-sections reason is explicit" "$(li_field reason)" ;; esac
+assert_eq "lesson-issue: a lesson with no section text makes zero gh calls" "0" "$(li_calls)"
+
+# --- privacy gate, the 7.22.0 kinds: IP addresses, bare file names, one-slash paths, mentions, key prefixes ---
+li_refuse "ipv4" "ip address" "10.20.30.40" "It reached 10.20.30.40 first."
+li_refuse "ipv4 with a port" "ip address" "10.0.0.1" "It listened on 10.0.0.1:8080 only."
+li_refuse "ipv4 ending a sentence" "ip address" "10.0.0.1" "The host was 10.0.0.1."
+li_refuse "ipv6" "ip address" "2001" "It reached 2001:db8::1 first."
+li_refuse "ipv6 loopback" "ip address" "::1" "It bound to ::1 only."
+li_refuse "ipv6 unspecified" "ip address" "::" "It bound to :: only."
+li_refuse "ipv6 mapped in hex" "ip address" "ffff" "It was ::ffff:a00:1 here."
+li_refuse "ipv6 prefix" "ip address" "fe80" "The prefix was fe80:: here."
+li_refuse "ipv6 before a full stop" "ip address" "2001" "It was 2001:db8::."
+li_refuse "ipv6 before a colon" "ip address" "2001" "It was 2001:db8::1: refused."
+li_refuse "ipv6 with an ipv4 tail" "ip address" "192.0.2.1" "It was 1:2:3:4:5:6:192.0.2.1 here."
+li_refuse "ipv6 glued to a word" "ip address" "2001" "See ip:2001:db8::1 for it."
+li_refuse "ipv6 after a host colon" "ip address" "fe80" "See host:fe80::1. then."
+li_refuse "ipv6 with eight groups" "ip address" "node:1" "See node:1:2:3:4:5:6:7:8 here."
+li_refuse "bare file name" "file name" "config.yml" "Edit config.yml and retry."
+li_refuse "file name with a line number" "file name" "config" "It failed in config.yml:12 once."
+li_refuse "camel case file name" "file name" "LoginViewModel" "It crashed in LoginViewModel.kt today."
+li_refuse "file name in bold" "file name" "config" "It was **config.yml** again."
+li_refuse "file name in italics" "file name" "config" "It was _config.yml_ again."
+li_refuse "file name after a flag" "file name" "config" "It ran with --file=config.yml here."
+li_refuse "dotfile" "file name" "env" "Read the .env first."
+li_refuse "dotfile with a suffix" "file name" "local" "Read .env.local first."
+li_refuse "gitignore" "file name" "gitignore" "The .gitignore was edited."
+li_refuse "dotfile that starts with a digit" "file name" "1password" "The .1password folder was read."
+li_refuse "non-ascii dotfile" "file name" "秘密" "The .秘密 file was read."
+li_refuse "numeric extension" "file name" "archive" "It wrote archive.001 twice."
+li_refuse "numeric extension on a name with a digit" "file name" "part2" "It wrote part2.001 twice."
+li_refuse "doer file name with a suffix" "file name" "sh_backup" "It kept metadata.sh_backup around."
+li_refuse "doer file name with a numeric extension" "file name" "sh.001" "It kept metadata.sh.001 around."
+li_refuse "extension that starts with a digit" "file name" "backup" "It wrote backup.7z today."
+li_refuse "gradle file" "file name" "gradle" "It changed build.gradle once."
+li_refuse "readme" "file name" "README" "See README.md for it."
+li_refuse "duration (accepted false refusal)" "file name" "2.5s" "It took 2.5s to finish."
+li_refuse "one-slash path" "path" "src/main" "The code lived in src/main yesterday."
+li_refuse "one-slash pair that is not prose" "path" "client/server" "The client/server split failed."
+li_refuse "mention" "mention" "someone" "Ask @someone about it."
+li_refuse "mention after a full stop" "mention" "alice" "Hola.@alice said so."
+li_refuse "team mention" "mention" "org/team" "Ping @org/team please."
+li_refuse "email" "mention" "jane" "Mail jane@acme.de about it."
+li_refuse "hostname keeps its kind" "hostname" "acme" "See acme.io for it."
+li_refuse "ticket key that is not a Doer label" "ticket key" "UTF-9" "It cited UTF-9 there."
+# The criterion label is built at run time: the gate's data is a label, and a literal one in a test file reads as a leak.
+LI_CRITERION="AC""-1"
+li_refuse "real key next to a criterion label" "ticket key" "ABC-9" "The $LI_CRITERION case and ABC-9 both appeared."
+li_refuse "criterion label with its own deny word" "deny word" "$LI_CRITERION" "The $LI_CRITERION case failed." --deny "$LI_CRITERION"
+li_refuse "OOS label with its own deny word" "deny word" "OOS-2" "The OOS-2 item failed." --deny OOS
+li_pass "UTF-8" "The file was UTF-8 encoded."
+li_pass "UTF-16" "The file was UTF-16 encoded."
+li_pass "UTF-32" "The file was UTF-32 encoded."
+li_pass "a criterion label" "The $LI_CRITERION case passed."
+li_pass "an out of scope label" "The OOS-2 item passed."
+li_pass "a clock time" "It was logged at 12:30:45 today."
+li_pass "a stage with a trailing colon" "Stage 3: done."
+li_pass "a mac address" "It was aa:bb:cc:dd:ee:ff here."
+li_pass "versions" "It moved from v7.3.0 to 7.4.0 there."
+li_pass "a five part number" "It was 1.2.3.4.5 there."
+li_pass "e.g." "Use a retry, e.g. a backoff."
+li_pass "and/or" "Use a retry and/or a backoff."
+li_pass "yes/no" "The answer was yes/no."
+li_pass "a fraction" "It was 3/5 done."
+li_pass "a doer helper file name" "The metadata.sh helper ran twice."
+li_pass "a doer python file name" "The lesson-issue.py helper ran twice."
+li_pass "a doer doc file name" "Read state.md first."
+li_pass "the doer repo as owner/name" "See icarloscornejo/doer for it."
+li_pass "a lone at sign" "Meet @ noon."
+li_pass "an ellipsis" "It ended... then it stopped."
 
 # --- failures never block, the stub proves what ran ---
 for failure_mode in nologin offline; do
@@ -282,7 +427,7 @@ assert_eq "lesson-issue send: a switched account makes only the account lookup" 
 assert_eq "lesson-issue send: a switched account never created an issue" "0" "$(grep -c '^issue create' "$LI_DIR/gh.log")"
 
 li_new_case
-printf '[{"number":7,"body":"Lesson id: doer-lesson-resume-repeats-step"}]' > "$LI_DIR/issues.json"
+li_serve 7 "$LI_VALID_BODY"
 li_general "The wrapup ran twice after a resume."; LI_SHA="$(li_field sha256)"
 li_send
 case "$LI_OUT" in "commented https://github.com/icarloscornejo/doer/issues/7#issuecomment-1") pass "lesson-issue send: a comment document comments" ;; *) fail "lesson-issue send: a comment document comments" "$LI_OUT" ;; esac
@@ -320,7 +465,7 @@ li_write_lesson "$LI_DIR/lesson.md" "scope: general" "digit-stage" "stage: $(pri
 li_prepare
 assert_eq "lesson-issue: a unicode digit as stage is a skip, exit 0" "skip:0" "$(li_field action):$LI_EXIT"
 li_new_case
-printf '[{"body":"no number here\\nLesson id: doer-lesson-resume-repeats-step"}]' > "$LI_DIR/issues.json"
+jq -n --arg body "$LI_VALID_BODY" '[{body: $body}]' > "$LI_DIR/issues.json"
 li_general "The wrapup ran twice after a resume."
 assert_eq "lesson-issue: a malformed issue entry from gh is a skip, exit 0" "skip:0" "$(li_field action):$LI_EXIT"
 li_new_case

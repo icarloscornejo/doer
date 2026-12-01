@@ -2,6 +2,18 @@
 
 All notable changes to the Doer Work Kit. Follows SemVer. History for 1.x through 6.9.0 is archived at [`docs/CHANGELOG-archive-6x.md`](./docs/CHANGELOG-archive-6x.md).
 
+## 7.22.0
+
+### Fixed
+
+- **The lesson issue privacy gate refuses more (DOER-4).** On top of the 7.21.0 rules, `lesson-issue.py` now refuses IP addresses (IPv4, and IPv6 by `::` or 7 or more colons, plus IPv4 tails), bare file names (`config.yml`, `.env`, `archive.001`, also in bold, with a `:12` suffix or after a flag; a file under Doer's own lib, skills or hooks such as `metadata.sh` is still fine as a whole token), one-slash paths (`src/main`; fractions and prose pairs such as `and/or` pass) and @mentions (an email address counts too, since a mention notifies that GitHub user). The reason still names only the kind. `UTF-8`, `UTF-16`, `UTF-32` and Doer's own `AC-n` and `OOS-n` labels are no longer taken for ticket keys, and a `--deny` word still refuses them.
+- **A hand-written issue cannot capture reports by copying the marker (DOER-4).** Dedupe now matches only an open issue whose whole body is in the format the helper writes: an optional `Context:` line, the known sections in order (each non-empty, trimmed, one blank line between blocks), then the Doer version and stage line and `Lesson id: doer-lesson-<slug>` as the last line. Extra text, an unknown heading, padding or a marker anywhere else makes it a new issue. A lesson with no section text at all is now skipped ("lesson has no sections"), so the helper never writes a body it could not match; issues 7.21.0 opened from such a lesson, without sections, no longer deduplicate.
+
+### Known limits
+
+- The marker is not authenticated: anyone who reproduces the full structure (Context, sections, version line, marker) with any text in it is still taken for a duplicate, and a "Seen again" comment lands on that issue. What is closed is copying the marker line alone.
+- Gate limits and accepted false refusals: a project whose key is `AC` (under 3 characters, so not a deny word) leaks its other `AC-n` keys; every `::` (`Foo::bar`), annotations (`@Test`), `Node.js`, `a.m.`, durations such as `2.5s`, `client/server` and a word glued to the next sentence (`step.Next`) are refused; `plan.md` and `CHANGELOG.md` (only names under Doer's lib, skills and hooks are excused); IPv6 text with neither `::` nor 7 colons and no IPv4 tail is not recognised; names with no extension (`Makefile`), spaced-out forms and look-alike Unicode characters are not recognised; the preview stays the last gate.
+
 ## 7.21.0
 
 ### Added

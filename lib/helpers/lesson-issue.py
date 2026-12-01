@@ -18,9 +18,11 @@ Usage:
            gate runs over everything derived from the lesson and the title.
         2. gh api user (the account that will post), then ONE list of the
            open issues of the fixed repo. The request carries nothing from
-           the lesson; the comparison is local. An issue whose body has the
-           line `Lesson id: doer-lesson-<slug>` is a duplicate: action
-           "comment" on it. Otherwise action "open".
+           the lesson; the comparison is local. An issue is a duplicate only
+           when its whole body is in the format this helper writes (see
+           is_own_issue_format) and ends with `Lesson id: doer-lesson-<slug>`:
+           action "comment" on it. Otherwise action "open". A lesson with no
+           section text at all is a skip (its body could never be matched).
       <out>.result is the resume guard: a final result line comes back as a
       skip with "stored"; an empty or "attempting" file comes back as a skip
       because an earlier send may have reached GitHub.
@@ -41,19 +43,36 @@ constants, not arguments or environment. WK_GH_BIN replaces the gh binary and
 WK_LESSON_ISSUE_TIMEOUT (seconds) replaces the 20 s per-call timeout; neither
 can change the repo, the host or the credential.
 
-Dedupe is best-effort: only the marker line counts (the ticket's slug label
-cannot be applied by users without triage rights), and two machines that list
-before either creates can both open an issue.
+Dedupe is best-effort: only the marker counts (the ticket's slug label cannot
+be applied by users without triage rights), and two machines that list before
+either creates can both open an issue. The marker is not authenticated: the
+whole body must be in this helper's format, which stops a hand-written issue
+that copies the marker line, but anyone who reproduces the full structure
+(optional Context, the known sections in order, the version and stage line,
+the marker) with any text in it is still taken for a duplicate. Issues the
+7.21.0 helper opened from a lesson without sections no longer match.
 
 Privacy gate, best effort (the user's preview is the last gate). It REFUSES,
 never strips, and its reason names only the kind: fenced code, inline code
-with code characters, file paths (2+ slashes, a leading slash, ./ ../ ~/, an
-extension, X:\\), ticket keys, URLs other than the Doer repo (bare, or
-/issues/<digits>), bare hostnames, and any --deny word. Known limits: UTF-8
-and Doer's own numbered criterion labels look like ticket keys, and a one-slash path such as
-src/main is not recognised.
+with code characters, @mentions (and emails), IP address (v4, and v6 by `::`
+or 7+ colons), ticket keys, any --deny word, URLs other than the Doer repo
+(bare, or /issues/<digits>), file paths (any token with a slash except a few
+prose pairs such as and/or, fractions and the Doer repo name; X:\\ too),
+bare hostnames, and bare file names (name.ext, .dotfile, name.001) unless the
+whole token is the name of a file under Doer's own lib/, skills/ or hooks/.
+UTF-8/16/32 and Doer's own AC-n and OOS-n labels are not ticket keys.
+Known limits and accepted false refusals: a real project key AC leaks its
+other AC-n keys; a numeric extension on a name with a digit before the dot
+is refused only when the name starts with a letter; every `::` (Foo::bar),
+annotations (@Test), email addresses, Node.js, a.m., 2.5s, client/server, plan.md and
+CHANGELOG.md (only lib/, skills/ and hooks/ names are excused) and a word glued
+to the next sentence (step.Next) are refused; IPv6 text with neither `::` nor 7
+colons and no IPv4 tail is not recognised; names with no extension (Makefile,
+id_rsa), spaced-out forms (`10 . 0 . 0 . 1`) and look-alike Unicode characters
+(a fullwidth @ or /) are not recognised.
 """
 import argparse
+import functools
 import hashlib
 import json
 import os
@@ -90,6 +109,31 @@ HOSTNAME_PATTERN = re.compile(
 DOER_COMMAND_PATTERN = re.compile(r"^/(wk:[A-Za-z0-9_-]+|doer)$")
 TOKEN_PATTERN = re.compile(r"[^\s`'\"()\[\],;]+")
 FILE_EXTENSION_PATTERN = re.compile(r"\.[A-Za-z0-9]{1,5}$")
+MENTION_PATTERN = re.compile(r"@[A-Za-z0-9]")
+# Lookahead rejects a fifth octet (1.2.3.4.5) but not a sentence's full stop.
+IPV4_PATTERN = re.compile(r"(?<![0-9.])[0-9]{1,3}(?:\.[0-9]{1,3}){3}(?!\.?[0-9])")
+HEX_RUN_PATTERN = re.compile(r"[0-9A-Fa-f:.]+")
+# Doer's own labels and the common encodings are not ticket keys.
+KEY_PREFIXES_THAT_ARE_NOT_KEYS = {"AC", "OOS"}
+ENCODING_KEYS = {"UTF-8", "UTF-16", "UTF-32"}
+# One-slash tokens that are prose, not paths.
+PROSE_SLASH_TOKENS = {
+    "and/or", "yes/no", "true/false", "read/write", "on/off", "pass/fail", "either/or", "n/a", "i/o",
+    REPO,
+}
+DIGITS_SLASH_PATTERN = re.compile(r"[0-9]+/[0-9]+")
+# File names are found by scanning runs of name characters, so markdown stars,
+# a leading flag or a :line suffix cannot hide one. \w is Unicode on str.
+NAME_RUN_PATTERN = re.compile(r"[\w.-]+")
+FILE_NAME_PATTERNS = [
+    # name.ext: the extension needs a letter, so 7.3.0 and 1.2.3.4.5 never match
+    re.compile(r"(?<![\w.-])\w[\w.-]*\.(?=[^\W_]*[^\W\d_])[^\W_]+(?![^\W_]|-)"),
+    # .dotfile: needs a letter, so .5 and an ellipsis never match
+    re.compile(r"(?<![\w.-])\.(?=[\w-]*[^\W\d_])[\w-]+"),
+    # name.001, a name that starts with a letter; v7.3.0 never matches
+    re.compile(r"(?<![\w.-])[^\W\d_][\w-]*\.[0-9]+(?![\w-]|\.[0-9])"),
+]
+STAMP_PATTERN = re.compile(r"Doer [0-9]+\.[0-9]+\.[0-9]+, stage [1-5]")
 
 
 class GhUnavailable(Exception):
@@ -151,6 +195,38 @@ def parse_lesson(path: str) -> Tuple[Dict[str, str], Dict[str, str]]:
     return frontmatter, {name: "\n".join(body).strip() for name, body in sections.items()}
 
 
+@functools.lru_cache(maxsize=None)
+def doer_file_names() -> frozenset:
+    """Basenames under Doer's own lib/, skills/ and hooks/ (a lesson may name them).
+
+    Not walked: lessons/, .doer/ and the repo root, which can hold private or generic names.
+    A walk error yields fewer names, so the gate refuses more, never less.
+    """
+    root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    names = set()
+    for folder in ("lib", "skills", "hooks"):
+        for _, _, file_names in os.walk(os.path.join(root, folder)):
+            names.update(file_names)
+    return frozenset(names)
+
+
+def has_ip_address(text: str) -> bool:
+    if IPV4_PATTERN.search(text):
+        return True
+    # Every IPv6 text has `::` or 7+ colons, except the IPv4-tail form the rule above catches.
+    return any("::" in run or run.count(":") >= 7 for run in HEX_RUN_PATTERN.findall(text))
+
+
+def has_file_name(text: str) -> bool:
+    for run in NAME_RUN_PATTERN.findall(text):
+        run = run.lstrip("-").rstrip(".-")
+        if run.lower() in ("e.g", "i.e") or run in doer_file_names():
+            continue
+        if any(pattern.search(run) for pattern in FILE_NAME_PATTERNS):
+            return True
+    return False
+
+
 def privacy_kind(text: str, deny_words: List[str]) -> Optional[str]:
     """Returns the kind of the first refusal, or None. Never returns the match."""
     if "```" in text:
@@ -158,9 +234,15 @@ def privacy_kind(text: str, deny_words: List[str]) -> Optional[str]:
     for span in INLINE_CODE_PATTERN.findall(text):
         if CODE_CHARACTERS & set(span):
             return "code"
-    # Keys and names run on the full text first so an allowed URL cannot hide one in its tail.
-    if TICKET_KEY_PATTERN.search(text):
-        return "ticket key"
+    # Mentions, addresses and keys run on the full text first so an allowed URL cannot hide one in its tail.
+    if MENTION_PATTERN.search(text):
+        return "mention"
+    if has_ip_address(text):
+        return "ip address"
+    for key_match in TICKET_KEY_PATTERN.finditer(text):
+        key = key_match.group(0)
+        if key not in ENCODING_KEYS and key.rsplit("-", 1)[0] not in KEY_PREFIXES_THAT_ARE_NOT_KEYS:
+            return "ticket key"
     for word in deny_words:
         if len(word) >= 3 and word.lower() not in IGNORED_DENY_WORDS:
             if re.search(r"(?<![A-Za-z0-9_])" + re.escape(word) + r"(?![A-Za-z0-9_])", text, re.IGNORECASE):
@@ -179,8 +261,13 @@ def privacy_kind(text: str, deny_words: List[str]) -> Optional[str]:
             return "path"
         if FILE_EXTENSION_PATTERN.search(token):
             return "path"
+        # exactly one slash: a path unless it is a known prose pair or a fraction
+        if token.lower() not in PROSE_SLASH_TOKENS and not DIGITS_SLASH_PATTERN.fullmatch(token):
+            return "path"
     if HOSTNAME_PATTERN.search(remaining):
         return "hostname"
+    if has_file_name(remaining):
+        return "file name"
     return None
 
 
@@ -204,6 +291,57 @@ def compose_text(action: str, frontmatter: Dict[str, str], sections: Dict[str, s
             blocks.append("## {}\n{}".format(name, sections[name]))
     blocks.append(scaffolding)
     return "\n\n".join(blocks)
+
+
+def is_own_issue_format(body: str, slug: str) -> bool:
+    """True only for a body this helper's compose_text("open", ...) could have written.
+
+    The body is parsed (optional Context line, 1 to 3 known sections in order, the
+    final stamp and marker block) and REBUILT from trimmed parts; equality with the
+    input is what rejects padding, empty sections, doubled blank lines and any text
+    the helper would not have written. Blank lines inside a section are kept as is.
+    """
+    text = body.replace("\r\n", "\n").rstrip("\n")
+    head, separator, final_block = text.rpartition("\n\n")
+    final_lines = final_block.split("\n")
+    marker = "Lesson id: doer-lesson-" + slug
+    if not separator or len(final_lines) != 2 or not STAMP_PATTERN.fullmatch(final_lines[0]) or final_lines[1] != marker:
+        return False
+    lines = head.split("\n")
+    context: Optional[str] = None
+    if lines[0].startswith("Context: "):
+        context = lines[0][len("Context: "):].strip()
+        if not context or len(lines) < 2 or lines[1] != "":
+            return False
+        lines = lines[2:]
+    names: List[str] = []
+    bodies: List[List[str]] = []
+    last_index = -1
+    for line in lines:
+        # A `## ` line right after a heading is content: parse_lesson strips an indented one to that shape.
+        if bodies and not bodies[-1]:
+            bodies[-1].append(line)
+        elif line.startswith("## "):
+            name = line[3:]
+            if name not in SECTION_NAMES or SECTION_NAMES.index(name) <= last_index:
+                return False
+            last_index = SECTION_NAMES.index(name)
+            names.append(name)
+            bodies.append([])
+        elif not bodies:
+            return False  # text before the first section
+        else:
+            bodies[-1].append(line)
+    if not names:
+        return False
+    blocks: List[str] = [] if context is None else ["Context: " + context]
+    for name, body_lines in zip(names, bodies):
+        section_text = "\n".join(body_lines).strip()
+        if not section_text:
+            return False
+        blocks.append("## {}\n{}".format(name, section_text))
+    blocks.append(final_block)
+    return "\n\n".join(blocks) == text
 
 
 def read_stored_result(result_path: str) -> Optional[Dict[str, Any]]:
@@ -246,6 +384,8 @@ def prepare_checked(lesson_path: str, out_path: str, deny_words: List[str]) -> D
     if not (re.fullmatch(r"[0-9]+", stage_text) and 1 <= int(stage_text) <= 5):
         return skip("stage is missing or not 1 to 5")
     stage = int(stage_text)
+    if not any(sections.get(name) for name in SECTION_NAMES):
+        return skip("lesson has no sections")
     title = TITLE_PREFIX + slug
     derived = "\n".join([title, frontmatter.get("when_it_applies", "")] + [sections.get(name, "") for name in SECTION_NAMES])
     kind = privacy_kind(derived, deny_words)
@@ -270,11 +410,9 @@ def prepare_checked(lesson_path: str, out_path: str, deny_words: List[str]) -> D
     if not isinstance(open_issues, list) or len(open_issues) >= LIST_LIMIT:
         return skip("could not check for duplicates")
 
-    marker = "Lesson id: doer-lesson-" + slug
     duplicate: Optional[int] = None
     for issue in open_issues:
-        body_lines = [line.rstrip() for line in str(issue.get("body") or "").splitlines()]
-        if marker in body_lines:
+        if is_own_issue_format(str(issue.get("body") or ""), slug):
             duplicate = int(issue["number"])
             break
     action = "comment" if duplicate is not None else "open"
