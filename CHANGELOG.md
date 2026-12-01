@@ -2,6 +2,16 @@
 
 All notable changes to the Doer Work Kit. Follows SemVer. History for 1.x through 6.9.0 is archived at [`docs/CHANGELOG-archive-6x.md`](./docs/CHANGELOG-archive-6x.md).
 
+## 7.27.0
+
+### Added
+
+- **The state half of the nightly dream (DOER-8, part a).** `lib/helpers/dream_state.py` takes one night (analyzer tallies, organizer statuses, counts, cost) and publishes branch `dream/YYYY-MM-DD` with `dream/learnings.md`, `dream/proposals.md` and a counts-only report. Duplicates are merged per (stage, category), a stale line is replaced with a date and the old one is kept under `## Superseded`, `CONFLICT` marks what could not be settled, and nothing is deleted. A cell seen by 2 or more distinct sources (counted across nights through a private ledger) or with a revert gets three proposals: a test, a mechanical check and a `REVIEW.md` line. `precheck` is read-only and says whether the night exists or what the previous table holds.
+- **Nothing a model writes reaches git.** Every committed line is rendered from a template over a closed vocabulary (stages 1 to 5, ten categories, two signals); anything else is dropped and counted, and a line of a previous table that does not parse goes to a private quarantine and is never republished.
+- **Git safety.** The commit is built with plumbing only (temporary index, no filters, no hooks, no signing, no inherited `GIT_*`), its parent is always `origin/main` (else `main`), and it never touches the current branch, the index or the working tree.
+- A local report per run goes to `wk/dreams` under the personal profile, next to a mode 600 ledger and the quarantine, under a `flock` lock. `docs/dream.md` has the design, the privacy rule and the recovery window: rerun a failed night before the next scheduled run, or it can no longer be recovered.
+- The model half (reading transcripts and closed tickets, the `claude -p` calls and the nightly entry point) is the next release.
+
 ## 7.26.0
 
 ### Added

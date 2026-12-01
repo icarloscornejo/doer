@@ -576,6 +576,11 @@ new_scratch_repo() { # new_scratch_repo <dir> <default-branch>: init + one base 
   mkdir -p "$dir"
   ( cd "$dir" && git init -q -b "$branch" . && git config user.email t@t.t && git config user.name t )
 }
+
+# --- DOER-8a nightly dream, state half: dream_state.py (own file; sourced here because it needs new_scratch_repo) ---
+# shellcheck source=lib/dream-state-tests.sh
+. "${REPO_ROOT}/tests/lib/dream-state-tests.sh"
+
 new_scratch_repo "$GC_DIR" main
 cd "$GC_DIR" || exit 1
 

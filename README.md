@@ -100,8 +100,10 @@ written to disk.
   stages of `bugfix`, `replay` and `protologs`, and the day-to-day commands.
 - [Design and state](docs/design.md): where state lives, the design rules, and
   upgrading from 6.x.
+- [The nightly dream](docs/dream.md): how Doer learns from its own runs, and
+  the privacy rule that keeps model text out of git.
 - [Changelog](CHANGELOG.md)
 
 ---
 
-<p align="center"><sub>Plugin version 7.26.0. MIT licensed.</sub></p>
+<p align="center"><sub>Plugin version 7.27.0. MIT licensed.</sub></p>
