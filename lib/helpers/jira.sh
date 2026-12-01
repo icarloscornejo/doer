@@ -35,7 +35,9 @@ Commands:
                                     attachments: [{id, filename, url, size}], source_url}
   download <URL> <local-path>       Download one attachment to a local path.
   comment <KEY> <file>              Post the file's content as a comment on the issue.
-                                    Asks nothing; callers gate on explicit user approval.
+                                    Asks nothing; callers gate on explicit user approval. The one
+                                    automatic caller is Doer's hard stop (stage-checks.sh stop), which
+                                    the ticket's own criterion authorizes when Jira is configured.
   config                            Print resolved config: {base_url, token_env, token_present,
                                     auth_mode, auth_email}.
   set-url <URL>                     Persist this project's Jira base URL to ./.doer/config.json.

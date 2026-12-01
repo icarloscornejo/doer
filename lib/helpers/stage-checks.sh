@@ -31,6 +31,18 @@ Commands:
       an unusable base or a failed check stops the stage with exit 2); compares the
       diff's file list against plan.files[].path. Exit 0 with zero blockers, 1 with
       blockers, 2 when the base is unusable or a git command failed (no result is printed).
+
+Hard stops. All print one JSON object; exit 0 clear, 1 a stop condition, 2 cannot decide.
+Test seams: WK_COST_SH (cost.sh), WK_JIRA_SH (jira.sh), WK_NOW (epoch seconds).
+  budget <ID>                      limits, usage, hit[] and unknown[]; exit 1 when a limit is reached.
+  streak <ID> <gate> [--failed k,k] [--missing k,k]
+                                   count consecutive failures per check key of a gate
+                                   (plan, suite, pre-review); exit 1 (writing nothing) when one reaches 3.
+  credentials <ID>                 {"missing":[names]} for a Jira-tracked ticket; exit 1 when not empty.
+  scope <ID> <base>                {"outside":[files]} touched outside plan.files; exit 1 when not empty.
+  stop <ID> <reason> [--check N] [--error T] [--detail T] [--base R] [--streak-keys k,k]
+                                   record the blocker in .stop and comment on Jira when configured.
+  recheck <ID>                     clear .stop when its cause no longer holds; exit 1 when it still does.
 EOF
   exit 2
 }
@@ -54,7 +66,266 @@ run_with_timeout() {
   fi
 }
 
+# --- hard stops (DOER-5): budget, streak, credentials, scope, stop, recheck ---
+COST_SH="${WK_COST_SH:-$HERE/cost.sh}"
+JIRA_SH="${WK_JIRA_SH:-$HERE/jira.sh}"
+CONFIG_FILE="./.doer/config.json"
+RULES_FILE="./.doer/tickets/${TICKET_ID}/run-rules.md"
+UNKNOWN_COST='{"status":"unknown","total_usd":null,"reason":"cost record unavailable","by_stage":null}'
+
+need_ticket() { # prints the reason on stderr and returns 2 when there is no ticket file
+  [ -f "$TARGET" ] || { echo "stage-checks.sh: $TARGET does not exist" >&2; return 2; }
+}
+
+# UTC ISO 8601 to epoch seconds (GNU date, then BSD date); empty when it does not parse.
+iso_to_epoch() {
+  date -u -d "$1" +%s 2>/dev/null || date -u -j -f %Y-%m-%dT%H:%M:%SZ "$1" +%s 2>/dev/null || true
+}
+
+positive_number() { [ -n "$1" ] && awk -v v="$1" 'BEGIN { exit !(v + 0 > 0) }'; }
+
+# limit_value <key> <built-in default>: run-rules line, then the config budget block, then the default.
+# A value that is not a positive number falls to the next tier.
+limit_value() {
+  local key="$1" fallback="$2" value=""
+  if [ -f "$RULES_FILE" ]; then
+    value="$(sed -nE "s/^[[:space:]]*[-*]?[[:space:]]*${key}[[:space:]]*[:=][[:space:]]*([0-9]+(\.[0-9]+)?)[[:space:]]*\$/\1/p" "$RULES_FILE" | head -1)"
+  fi
+  positive_number "$value" \
+    || value="$(jq -r --arg k "$key" '(.budget[$k] // empty) | if type == "number" then tostring else empty end' "$CONFIG_FILE" 2>/dev/null || true)"
+  positive_number "$value" || value="$fallback"
+  # awk normalizes a leading zero ("050"), which is not a JSON number for jq.
+  awk -v v="$value" 'BEGIN { printf "%s", v + 0 }'
+}
+
+# Turns are a lower bound whenever the cost record is not "known" (a session without a transcript,
+# an unpriced model), so a figure from such a record is listed under unknown but may still hit.
+budget_run() {
+  need_ticket || return 2
+  if [ -f "$CONFIG_FILE" ] && ! jq -e . "$CONFIG_FILE" >/dev/null 2>&1; then
+    echo "stage-checks.sh budget: .doer/config.json is not valid JSON" >&2
+    return 2
+  fi
+  local max_turns max_usd timeout_minutes record created created_epoch now minutes result
+  max_turns="$(limit_value max_turns 300)"
+  max_usd="$(limit_value max_usd 20)"
+  timeout_minutes="$(limit_value timeout_minutes 240)"
+  record="$("$COST_SH" record "$TICKET_ID" 2>/dev/null || true)"
+  printf '%s' "$record" | jq -e 'type == "object"' >/dev/null 2>&1 || record="$UNKNOWN_COST"
+  created="$(jq -r '.created_at // ""' "$TARGET")"
+  created_epoch="$(iso_to_epoch "$created")"
+  now="${WK_NOW:-$(date -u +%s)}"
+  minutes=null
+  if [ -n "$created_epoch" ]; then
+    minutes=$(( (now - created_epoch) / 60 ))
+    [ "$minutes" -ge 0 ] || minutes=0
+  fi
+  result="$(jq -nc --argjson rec "$record" --argjson minutes "$minutes" \
+    --argjson mt "$max_turns" --argjson mu "$max_usd" --argjson tm "$timeout_minutes" '
+    ($rec.by_stage | if type == "object" then ([.[] | (.requests // 0)] | add // 0) else null end) as $turns
+    | ($rec.total_usd | if type == "number" then . else null end) as $usd
+    | ($rec.status == "known") as $known
+    | {limits: {max_turns: $mt, max_usd: $mu, timeout_minutes: $tm},
+       usage: {turns: $turns, usd: $usd, minutes: $minutes},
+       hit: ([{limit: "max_turns", value: $turns, max: $mt},
+              {limit: "max_usd", value: $usd, max: $mu},
+              {limit: "timeout_minutes", value: $minutes, max: $tm}]
+             | map(select(.value != null and .value >= .max))),
+       unknown: [(if $turns == null or ($known | not) then "turns" else empty end),
+                 (if $usd == null or ($known | not) then "usd" else empty end),
+                 (if $minutes == null then "minutes" else empty end)]}')"
+  printf '%s\n' "$result"
+  [ "$(printf '%s' "$result" | jq '.hit | length')" -eq 0 ]
+}
+
+# streak_run <gate> [--failed k,k] [--missing k,k]: each failed key +1, each missing key untouched,
+# every other key of the gate reset. A key reaching 3 writes nothing: stop is the only write of that event.
+streak_run() {
+  local gate="${1:-}" failed="" missing="" counts hits
+  [ -n "$gate" ] || usage
+  shift
+  while [ $# -gt 0 ]; do
+    [ $# -ge 2 ] || { echo "stage-checks.sh streak: $1 needs a value" >&2; return 2; }
+    case "$1" in
+      --failed) failed="$2" ;;
+      --missing) missing="$2" ;;
+      *) echo "stage-checks.sh streak: unknown option $1" >&2; return 2 ;;
+    esac
+    shift 2
+  done
+  need_ticket || return 2
+  counts="$(jq -c --arg gate "$gate" --arg f "$failed" --arg m "$missing" '
+    ($f | if . == "" then [] else split(",") end) as $failed
+    | ($m | if . == "" then [] else split(",") end) as $missing
+    | (.run.streaks // {}) as $s
+    | ([($s | keys[] | select(. == $gate or startswith($gate + ":")))] + $failed + $missing | unique) as $keys
+    | reduce $keys[] as $k ({}; .[$k] = (if ($failed | index($k)) != null then (($s[$k] // 0) + 1)
+        elif ($missing | index($k)) != null then ($s[$k] // 0) else 0 end))' "$TARGET")" || return 2
+  hits="$(printf '%s' "$counts" | jq -c '[to_entries[] | select(.value >= 3) | {check: .key, count: .value}]')"
+  if [ "$hits" != "[]" ]; then
+    jq -nc --argjson h "$hits" '{stop: $h}'
+    return 1
+  fi
+  "$HERE/metadata.sh" write "$TICKET_ID" '.run.streaks = ((.run.streaks // {}) + $c)' --argjson c "$counts" >/dev/null || return 2
+  jq -c '{counts: .run.streaks}' "$TARGET"
+}
+
+credentials_run() {
+  need_ticket || return 2
+  local kind cfg missing
+  kind="$(jq -r '(.intake.tracker.kind // "") | ascii_downcase' "$TARGET")"
+  if [ "$kind" != "jira" ]; then echo '{"missing":[]}'; return 0; fi
+  cfg="$("$JIRA_SH" config 2>/dev/null)" || { echo "stage-checks.sh credentials: jira.sh config failed" >&2; return 2; }
+  printf '%s' "$cfg" | jq -e 'type == "object"' >/dev/null 2>&1 \
+    || { echo "stage-checks.sh credentials: jira.sh config gave no JSON" >&2; return 2; }
+  # Names only, never a value. Jira not configured (no base_url) is not a missing credential.
+  missing="$(printf '%s' "$cfg" | jq -c '[select((.base_url // "") != "") | (
+      (if .token_present == true then empty else (.token_env // "JIRA_PAT") end),
+      (if ((.base_url | test("^https?://[^/]*atlassian\\.net(/|$)")) and ((.auth_email // "") == "")) then "jira_auth_email" else empty end))]')"
+  jq -nc --argjson m "$missing" '{missing: $m}'
+  [ "$(printf '%s' "$missing" | jq 'length')" -eq 0 ]
+}
+
+# scope_run <base>: files of base...HEAD that are not exactly a plan.files path (.doer/ excluded).
+# No plan.files array at all (an imported ticket) is not checkable and is skipped, never a stop.
+scope_run() {
+  need_ticket || return 2
+  local base="${1:-}" diff_files outside
+  if ! jq -e '(.plan.files | type) == "array"' "$TARGET" >/dev/null 2>&1; then
+    echo '{"outside":[],"skipped":"no plan files"}'
+    return 0
+  fi
+  if ! { git rev-parse --verify -q "${base}^{commit}" >/dev/null 2>&1 && git merge-base "$base" HEAD >/dev/null 2>&1; }; then
+    echo "stage-checks.sh scope: unusable base '$base'" >&2
+    return 2
+  fi
+  diff_files="$(git -c core.quotePath=false diff --no-renames "$base"...HEAD --name-only -- . ':(exclude).doer/**')" \
+    || { echo "stage-checks.sh scope: git diff failed" >&2; return 2; }
+  outside="$(printf '%s\n' "$diff_files" | jq -Rnc --slurpfile t "$TARGET" '
+    [inputs | select(length > 0)] as $d | ($t[0].plan.files | map(.path)) as $p
+    | [$d[] | select(. as $f | ($p | index($f)) == null)]')"
+  jq -nc --argjson o "$outside" '{outside: $o}'
+  [ "$(printf '%s' "$outside" | jq 'length')" -eq 0 ]
+}
+
+# stop_run <reason> [--check N] [--error T] [--detail T] [--base R] [--streak-keys k,k]
+# One metadata.sh write sets .stop; only after it succeeds is Jira told. The text of a check whose
+# output holds diff lines is never stored or posted (a secrets finding carries the matched value).
+stop_run() {
+  [ $# -ge 1 ] || usage
+  local reason="$1" check="" error="" detail="" base="" keys="" record blocker werr jira_status
+  shift
+  case "$reason" in
+    budget|repeated-failure|credential-missing|scope) ;;
+    *) echo "stage-checks.sh stop: unknown reason '$reason'" >&2; return 2 ;;
+  esac
+  while [ $# -gt 0 ]; do
+    [ $# -ge 2 ] || { echo "stage-checks.sh stop: $1 needs a value" >&2; return 2; }
+    case "$1" in
+      --check) check="$2" ;;
+      --error) error="$2" ;;
+      --detail) detail="$2" ;;
+      --base) base="$2" ;;
+      --streak-keys) keys="$2" ;;
+      *) echo "stage-checks.sh stop: unknown option $1" >&2; return 2 ;;
+    esac
+    shift 2
+  done
+  need_ticket || return 2
+  if [ "$reason" = "scope" ] && [ -z "$base" ]; then
+    echo "stage-checks.sh stop: a scope stop needs --base (recheck re-runs scope on it)" >&2
+    return 2
+  fi
+  # The check and every key that reached 3 are looked at: text of a diff-line check never goes out.
+  case "$check,$keys," in
+    *secrets,*|*ac-leak,*|*weakened-tests,*)
+      [ -z "$error" ] || error="withheld: diff text"
+      [ -z "$detail" ] || detail="withheld: diff text" ;;
+  esac
+  error="${error:0:500}"
+  detail="${detail:0:500}"
+  record="$("$COST_SH" record "$TICKET_ID" 2>/dev/null || true)"
+  printf '%s' "$record" | jq -e 'type == "object"' >/dev/null 2>&1 || record="$UNKNOWN_COST"
+  blocker="$(jq -nc --arg reason "$reason" --arg check "$check" --arg error "$error" --arg detail "$detail" \
+    --arg base "$base" --arg keys "$keys" --arg at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --argjson rec "$record" '
+    def nul: if . == "" then null else . end;
+    {reason: $reason, check_or_credential: ($check | nul), last_error: ($error | nul), detail: ($detail | nul),
+     base: ($base | nul), cost_usd: ($rec.total_usd | if type == "number" then . else null end),
+     cost_reason: ($rec.reason // null), streak_keys: ($keys | if . == "" then [] else split(",") end), stopped_at: $at}')"
+  if ! werr="$("$HERE/metadata.sh" write "$TICKET_ID" '.stop = $blocker' --argjson blocker "$blocker" 2>&1)"; then
+    printf '%s\n' "$werr" >&2
+    return 2
+  fi
+  jira_status="$(stop_jira "$blocker")"
+  jq -nc --argjson b "$blocker" --arg j "$jira_status" '{blocker: $b, jira: $j}'
+}
+
+# stop_jira <blocker-json>: posts the stored blocker as a Jira comment, prints commented, failed or
+# "skipped: <why>". The ticket's own criterion ("when Jira is configured") authorizes the automatic post.
+stop_jira() {
+  local blocker="$1" cfg base_url source_id source_url expected body_file
+  [ "$(jq -r '(.intake.tracker.kind // "") | ascii_downcase' "$TARGET")" = "jira" ] || { echo "skipped: ticket is not tracked in Jira"; return 0; }
+  cfg="$("$JIRA_SH" config 2>/dev/null)" || cfg=""
+  base_url="$(printf '%s' "$cfg" | jq -r '.base_url // ""' 2>/dev/null || true)"
+  [ -n "$base_url" ] || { echo "skipped: Jira is not configured"; return 0; }
+  [ "$(printf '%s' "$cfg" | jq -r '.token_present')" = "true" ] || { echo "skipped: Jira token is missing"; return 0; }
+  if printf '%s' "$base_url" | grep -qE '^https?://[^/]*atlassian\.net(/|$)' \
+     && [ -z "$(printf '%s' "$cfg" | jq -r '.auth_email // ""')" ]; then
+    echo "skipped: jira_auth_email is missing"; return 0
+  fi
+  source_id="$(jq -r '.intake.tracker.source_id // .ticket_id // ""' "$TARGET")"
+  source_url="$(jq -r '.intake.tracker.source_url // ""' "$TARGET")"
+  expected="${base_url%/}/browse/${source_id}"
+  if [ -n "$source_url" ] && [ "$source_url" != "$expected" ]; then
+    echo "skipped: the ticket url is not on the configured Jira"; return 0
+  fi
+  body_file="./.doer/tickets/${TICKET_ID}/stop-comment.txt"
+  printf '%s' "$blocker" | jq -r '"Doer stopped " + $id + ": " + .reason
+    + (if .check_or_credential then "\nCheck or credential: " + .check_or_credential else "" end)
+    + (if .detail then "\nDetail: " + .detail else "" end)
+    + (if .last_error then "\nLast error: " + .last_error else "" end)
+    + "\nCost so far: " + (if .cost_usd == null then "unknown (" + (.cost_reason // "no reason") + ")" else "USD " + (.cost_usd | tostring) end)' \
+    --arg id "$TICKET_ID" > "$body_file"
+  if "$JIRA_SH" comment "$source_id" "$body_file" >/dev/null 2>&1; then echo "commented"; else echo "failed"; fi
+  rm -f "$body_file"
+}
+
+# recheck_run: clears .stop when the cause no longer holds. A repeated-failure stop has no re-run
+# (the next gate run counts again) and resets only the gates of its keys.
+recheck_run() {
+  need_ticket || return 2
+  local stop reason rc=0 reset=false
+  stop="$(jq -c '.stop // null' "$TARGET")"
+  if [ "$stop" = "null" ]; then echo '{"stop":null,"cleared":false}'; return 0; fi
+  reason="$(printf '%s' "$stop" | jq -r '.reason')"
+  case "$reason" in
+    budget) budget_run >/dev/null || rc=$? ;;
+    credential-missing) credentials_run >/dev/null || rc=$? ;;
+    scope) scope_run "$(printf '%s' "$stop" | jq -r '.base // ""')" >/dev/null || rc=$? ;;
+    repeated-failure) reset=true ;;
+    *) echo "stage-checks.sh recheck: unknown stop reason '$reason'" >&2; rc=2 ;;
+  esac
+  [ "$rc" -ne 2 ] || return 2
+  if [ "$rc" -eq 1 ]; then
+    jq -nc --argjson s "$stop" '{stop: $s, cleared: false}'
+    return 1
+  fi
+  "$HERE/metadata.sh" write "$TICKET_ID" '
+    (if $reset then ((.stop.streak_keys // []) | map(split(":")[0])) else [] end) as $g
+    | (if (.run.streaks | type) == "object"
+       then .run.streaks |= with_entries((.key | split(":")[0]) as $gate | if ($g | index($gate)) != null then .value = 0 else . end)
+       else . end)
+    | del(.stop)' --argjson reset "$reset" >/dev/null || return 2
+  echo '{"stop":null,"cleared":true}'
+}
+
 case "$CMD" in
+  budget) hs_rc=0; budget_run || hs_rc=$?; exit "$hs_rc" ;;
+  streak) hs_rc=0; streak_run "$@" || hs_rc=$?; exit "$hs_rc" ;;
+  credentials) hs_rc=0; credentials_run || hs_rc=$?; exit "$hs_rc" ;;
+  scope) hs_rc=0; scope_run "${1:-}" || hs_rc=$?; exit "$hs_rc" ;;
+  stop) hs_rc=0; stop_run "$@" || hs_rc=$?; exit "$hs_rc" ;;
+  recheck) hs_rc=0; recheck_run || hs_rc=$?; exit "$hs_rc" ;;
   plan)
     PLAN_FILE="-"
     if [ "${1:-}" = "--plan" ]; then

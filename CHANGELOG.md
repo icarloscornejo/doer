@@ -2,6 +2,25 @@
 
 All notable changes to the Doer Work Kit. Follows SemVer. History for 1.x through 6.9.0 is archived at [`docs/CHANGELOG-archive-6x.md`](./docs/CHANGELOG-archive-6x.md).
 
+## 7.23.0
+
+### Added
+
+- **A run stops on its own and says why (DOER-5).** `stage-checks.sh` gains six subcommands: `budget`, `streak`, `credentials`, `scope`, `stop` and `recheck`. A ticket has a budget of `max_turns`, `max_usd` and `timeout_minutes`, resolved per key from `run-rules.md` of the ticket, then the `budget` block of `.doer/config.json`, then the built-in 300 turns, 20 USD, 240 minutes. Doer stops (reason `budget`, `repeated-failure`, `credential-missing` or `scope`) when a limit is reached, when the same check fails 3 times in a row (a pass or a different check resets the count; the keys are `plan`, `suite` and `pre-review:<kind>`), when a Jira-tracked ticket lacks its token variable (or `jira_auth_email` on Atlassian Cloud), or when `base...HEAD` holds a file that is not exactly a `plan.files` path. The blocker (reason, check or credential, last error, detail, cost so far) is written to `.stop` in the ticket state with one write and, when Jira is configured, its token is present and the ticket's `source_url` is on that Jira, posted as a Jira comment through `jira.sh comment`. A failed write exits 2 and posts nothing; a failed post still leaves the stop recorded. `recheck` clears a stop whose cause is gone; a bare "ok" only repeats the blocker.
+- Tests cover every stop reason with a stubbed cost record and a stubbed Jira helper, and `tests/skills.sh` checks every call site and the resume order.
+
+### Changed
+
+- **The hard stop wins over the Stage 3 escape hatch.** `pre-review` and its check now run at the end of every iteration, with or without a commit, so a check that fails in three consecutive iterations stops the run before the dev is asked to accept residuals; a pre-existing failing check therefore stops the run until it is fixed. The scope clause of `pre-review` is unchanged (an out-of-plan file is still INFO there); the new `scope` check is what stops the run, and `plan.files` must list every path the ticket touches, test files included.
+- `_resume.md` registers the cost session after the branch checkout and the lock (it wrote before the lock), then runs `recheck`, `budget` and `credentials`.
+
+### Known limits
+
+- There is no in-session hard limit: Claude Code gives Doer no turn or USD cap it can set from inside a session, so the budget is checked at every stage entry and resume, after each Stage 2 and Stage 3 gate run and after a Stage 4 quick fix, and a stop takes effect at the next check, not mid-request. Stage 5 is checked at its entry and on a resume, not inside it: the squash gate and the closing are not checked, and a wrapup resumed after the timeout stops.
+- Turns are main-thread requests counted by `cost.sh record` (sub-agent requests do not count) and USD is the whole-session total, so both are a lower bound whenever the cost record is not `known`: they are listed as unknown, and a lower bound that reaches the limit still stops. The timeout counts from `created_at`, pauses included, so a ticket resumed after a long pause needs a larger `timeout_minutes` in `run-rules.md`.
+- The last error is the gate's own message (the helper's blocker `detail`, the `bounded.sh` `fails:` line), not the output of the failed command. A `secrets`, `ac-leak` or `weakened-tests` finding is stored and posted as `withheld: diff text`.
+- A ticket whose first Jira fetch failed has no tracker and is not credential-checked (Stage 1 ends the turn before the fetch when the token or `jira_auth_email` is missing, with no state to record it). An imported ticket with no `plan.files` is not scope-checked.
+
 ## 7.22.0
 
 ### Fixed

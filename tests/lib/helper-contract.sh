@@ -54,7 +54,7 @@ git-checks.sh:base-candidates diff-files secrets ac-leak squash-gate trace rever
 git-ops.sh:squash scrub-history revert-temp restore-phantoms
 workspace-guard.sh:acquire release
 session.sh:ensure-exclude
-stage-checks.sh:plan pre-review
+stage-checks.sh:plan pre-review budget streak credentials scope stop recheck
 metadata.sh:check-required version-check status list
 cost.sh:enter record unknown sample summary floor
 bounded.sh:run
@@ -198,7 +198,7 @@ done
 # --- (e) a check that can exit 2 is never piped or chained, and every caller says what exit 2 means ---
 EXIT2_PHRASE='Exit 2 means the base is unusable or git failed'
 EXIT2_FILES="$(find "$ROOT/skills" "$ROOT/lib" -name '*.md' -type f -print0 2>/dev/null \
-  | xargs -0 grep -lE 'git-checks\.sh"? (doer-history|trace|revert-in-progress|temp-rounds|classify-diff|diff-files)|stage-checks\.sh"? pre-review|git-ops\.sh"? (squash|scrub-history|revert-temp|restore-phantoms)' 2>/dev/null)"
+  | xargs -0 grep -lE 'git-checks\.sh"? (doer-history|trace|revert-in-progress|temp-rounds|classify-diff|diff-files)|stage-checks\.sh"? (pre-review|scope)|git-ops\.sh"? (squash|scrub-history|revert-temp|restore-phantoms)' 2>/dev/null)"
 for exit2_file in $EXIT2_FILES; do
   exit2_rel="${exit2_file#"$ROOT"/}"
   if grep -qF -- "$EXIT2_PHRASE" "$exit2_file"; then
@@ -216,6 +216,23 @@ for exit2_file in $EXIT2_FILES; do
     fail "exit-2 contract: $exit2_rel: a git-ops command is followed by a pipe or a chain, which hides its exit code"
   else
     pass "exit-2 contract: $exit2_rel: no git-ops command is followed by a pipe or a chain"
+  fi
+done
+# The hard-stop checks can exit 2 for reasons that are not git (a malformed config, jira.sh config
+# failing), so their callers carry their own sentence and it is never read as "clear".
+HS_EXIT2_PHRASE='exit 2 means stop and report'
+for hs_file in $(find "$ROOT/skills" "$ROOT/lib" -name '*.md' -type f -print0 2>/dev/null \
+  | xargs -0 grep -lE 'stage-checks\.sh"? (scope|recheck|budget|credentials|stop)' 2>/dev/null); do
+  hs_rel="${hs_file#"$ROOT"/}"
+  if grep -qF -- "$HS_EXIT2_PHRASE" "$hs_file"; then
+    pass "hard-stop exit-2 contract: $hs_rel: says '$HS_EXIT2_PHRASE'"
+  else
+    fail "hard-stop exit-2 contract: $hs_rel: calls a hard-stop check but never says '$HS_EXIT2_PHRASE'"
+  fi
+  if join_continuations "$hs_file" | grep -E 'stage-checks\.sh"? (scope|recheck|budget|credentials|stop|streak)' | grep -qE ' (\|\||&&|;|\|) '; then
+    fail "hard-stop exit-2 contract: $hs_rel: a hard-stop check is piped or chained, which hides its exit code"
+  else
+    pass "hard-stop exit-2 contract: $hs_rel: no hard-stop check is piped or chained"
   fi
 done
 # scrub-history exits 1 either before touching anything (dirty tree, no BACKUP line) or after

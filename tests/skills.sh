@@ -522,7 +522,7 @@ DOER_SKILL_MD="$REPO_ROOT/skills/doer/SKILL.md"
 WRAPUP_MD="$REPO_ROOT/skills/doer/stages/05-wrapup.md"
 DOER_FRONT="$(awk 'NR==1&&/^---$/{f=1;next} f&&/^---$/{exit} f' "$DOER_SKILL_MD")"
 DOER_DISPATCH="$(md_section "$DOER_SKILL_MD" '## Entry-point dispatch')"
-np_has "doer frontmatter is version 7.22.0" "$DOER_FRONT" 'version: 7.22.0'
+np_has "doer frontmatter is version 7.23.0" "$DOER_FRONT" 'version: 7.23.0'
 np_has "doer description mentions --no-pr" "$DOER_FRONT" '--no-pr'
 np_has "doer dispatch shows <ID> [--no-pr]" "$DOER_DISPATCH" '<ID> [--no-pr]'
 np_has "doer dispatch mentions --no-pr" "$DOER_DISPATCH" '--no-pr'
@@ -558,7 +558,7 @@ np_closing_line "wrapup has a no-PR closing line without PR wording" "$WRAPUP_TE
 
 BUGFIX_FRONT="$(awk 'NR==1&&/^---$/{f=1;next} f&&/^---$/{exit} f' "$BUGFIX_MD")"
 BUGFIX_TEXT="$(cat "$BUGFIX_MD")"
-np_has "bugfix frontmatter is version 7.22.0" "$BUGFIX_FRONT" 'version: 7.22.0'
+np_has "bugfix frontmatter is version 7.23.0" "$BUGFIX_FRONT" 'version: 7.23.0'
 np_has "bugfix description mentions --no-pr" "$BUGFIX_FRONT" '--no-pr'
 np_has "bugfix Stage 0 mentions --no-pr" "$BUGFIX_STAGE0" '--no-pr'
 np_has "bugfix Stage 0 records no_pr" "$BUGFIX_STAGE0" 'no_pr'
@@ -575,9 +575,9 @@ np_closing_line "bugfix Stage 6 has a no-PR closing line without PR wording" "$B
 np_lacks "bugfix never says open the PR" "$BUGFIX_TEXT" 'open the PR'
 
 PLUGIN_JSON_VERSION="$(jq -r '.version' "$REPO_ROOT/.claude-plugin/plugin.json")"
-if [ "$PLUGIN_JSON_VERSION" = "7.22.0" ]; then pass "no-pr prose: plugin.json version is 7.22.0"; else fail "no-pr prose: plugin.json version is 7.22.0"; fi
+if [ "$PLUGIN_JSON_VERSION" = "7.23.0" ]; then pass "no-pr prose: plugin.json version is 7.23.0"; else fail "no-pr prose: plugin.json version is 7.23.0"; fi
 np_has "README mentions --no-pr" "$(cat "$REPO_ROOT/README.md")" '--no-pr'
-np_has "README states Plugin version 7.22.0" "$(cat "$REPO_ROOT/README.md")" 'Plugin version 7.22.0'
+np_has "README states Plugin version 7.23.0" "$(cat "$REPO_ROOT/README.md")" 'Plugin version 7.23.0'
 CHANGELOG_718="$(awk '/^## 7\.18\.0/{g=1;next} g&&/^## /{exit} g' "$REPO_ROOT/CHANGELOG.md")"
 np_has "CHANGELOG has a 7.18.0 heading" "$(cat "$REPO_ROOT/CHANGELOG.md")" '## 7.18.0'
 np_has "CHANGELOG 7.18.0 entry mentions --no-pr" "$CHANGELOG_718" '--no-pr'
@@ -632,6 +632,84 @@ li_prose "CHANGELOG 7.22.0 names the mention rule" "$CHANGELOG_722" '@mention'
 li_prose "CHANGELOG 7.22.0 states the spoofed-marker limit that remains" "$CHANGELOG_722" 'not authenticated'
 li_prose "CHANGELOG 7.22.0 says old issues without sections stop deduplicating" "$CHANGELOG_722" 'without sections'
 li_prose "CHANGELOG 7.22.0 states the remaining gate limits" "$CHANGELOG_722" 'Known limits'
+
+# --- DOER-5: per-ticket budget and hard stops (prose call sites, order, CHANGELOG limits) ---
+hs_prose() { # hs_prose <desc> <text> <fixed-string>
+  if printf '%s\n' "$2" | grep -qF -- "$3"; then pass "hard-stops prose: $1"; else fail "hard-stops prose: $1" "missing '$3'"; fi
+}
+hs_line() { # hs_line <file> <fixed-string>: first line number holding it, empty if none
+  grep -nF -- "$2" "$1" | head -1 | cut -d: -f1
+}
+HS_DOER_DIR="$REPO_ROOT/skills/doer"
+HS_SKILL_SECTION="$(md_section "$DOER_SKILL_MD" '## Hard stops')"
+for hs_cmd in streak scope budget stop recheck credentials; do
+  hs_prose "SKILL.md Hard stops names stage-checks.sh $hs_cmd" "$HS_SKILL_SECTION" "stage-checks.sh\" $hs_cmd"
+done
+hs_prose "SKILL.md calls stop at most once per gate-check" "$HS_SKILL_SECTION" 'at most once'
+hs_prose "SKILL.md names the gate-check procedure" "$HS_SKILL_SECTION" 'gate-check'
+hs_prose "SKILL.md maps test_command to its streak key" "$HS_SKILL_SECTION" '`test_command` to `pre-review:tests`'
+hs_prose "SKILL.md maps lint_command to its streak key" "$HS_SKILL_SECTION" '`lint_command` to `pre-review:lint`'
+hs_prose "SKILL.md maps typecheck_command to its streak key" "$HS_SKILL_SECTION" '`typecheck_command` to `pre-review:typecheck`'
+hs_prose "SKILL.md says exit 2 means stop and report" "$HS_SKILL_SECTION" 'exit 2 means stop and report'
+hs_prose "SKILL.md keeps the git exit-2 sentence for scope" "$HS_SKILL_SECTION" 'Exit 2 means the base is unusable or git failed'
+hs_prose "SKILL.md clears a scope stop with a committed revert" "$HS_SKILL_SECTION" 'doer(<TICKET-ID>): revert out-of-scope <path>'
+hs_prose "SKILL.md clears a scope stop by appending to plan.files" "$HS_SKILL_SECTION" 'append `{path, change: "edit", reason}`'
+hs_prose "SKILL.md never passes a secrets detail to stop" "$HS_SKILL_SECTION" 'withheld'
+hs_prose "SKILL.md implicit activation: a bare ok does not run recheck" "$(cat "$DOER_SKILL_MD")" 'while `.stop` is set'
+SYNC_TEXT="$(cat "$REPO_ROOT/lib/sync.md")"
+for hs_cmd in recheck budget credentials; do
+  hs_prose "sync.md runs stage-checks.sh $hs_cmd" "$SYNC_TEXT" "stage-checks.sh\" $hs_cmd"
+done
+hs_prose "sync.md says a hard stop ends the turn" "$SYNC_TEXT" 'a hard stop ends the turn'
+hs_prose "sync.md says exit 2 means stop and report" "$SYNC_TEXT" 'exit 2 means stop and report'
+NARRATION_TEXT="$(cat "$REPO_ROOT/lib/narration.md")"
+hs_prose "narration.md lists the hard stop as a turn-ending event" "$NARRATION_TEXT" 'A hard stop'
+hs_prose "narration.md: a bare ok only repeats the blocker" "$NARRATION_TEXT" 'only repeats the blocker'
+hs_prose "narration.md says exit 2 means stop and report" "$NARRATION_TEXT" 'exit 2 means stop and report'
+RESUME_MD="$HS_DOER_DIR/stages/_resume.md"
+hs_acquire="$(hs_line "$RESUME_MD" 'workspace-guard.sh" acquire')"; hs_enter="$(hs_line "$RESUME_MD" 'cost.sh" enter')"
+hs_recheck="$(hs_line "$RESUME_MD" 'stage-checks.sh" recheck')"; hs_budget="$(hs_line "$RESUME_MD" 'stage-checks.sh" budget')"
+hs_cred="$(hs_line "$RESUME_MD" 'stage-checks.sh" credentials')"
+if [ -n "$hs_acquire" ] && [ -n "$hs_enter" ] && [ -n "$hs_recheck" ] && [ -n "$hs_budget" ] && [ -n "$hs_cred" ] \
+   && [ "$hs_acquire" -lt "$hs_enter" ] && [ "$hs_enter" -lt "$hs_recheck" ] && [ "$hs_recheck" -lt "$hs_budget" ] && [ "$hs_budget" -lt "$hs_cred" ]; then
+  pass "hard-stops prose: _resume.md orders acquire, cost enter, recheck, budget, credentials"
+else
+  fail "hard-stops prose: _resume.md orders acquire, cost enter, recheck, budget, credentials" "lines: $hs_acquire $hs_enter $hs_recheck $hs_budget $hs_cred"
+fi
+hs_prose "_resume.md: a recheck exit 1 narrates and never calls stop" "$(cat "$RESUME_MD")" 'never calls `stop`'
+hs_prose "_resume.md says exit 2 means stop and report" "$(cat "$RESUME_MD")" 'exit 2 means stop and report'
+PLAN_STAGE_TEXT="$(cat "$HS_DOER_DIR/stages/02-plan.md")"
+hs_prose "02-plan runs the gate-check after the plan gate" "$PLAN_STAGE_TEXT" 'gate-check'
+hs_prose "02-plan lists test files in plan.files" "$PLAN_STAGE_TEXT" 'test files included'
+BUILD_STAGE_TEXT="$(cat "$HS_DOER_DIR/stages/03-build.md")"
+hs_prose "03-build runs pre-review at the end of every iteration" "$BUILD_STAGE_TEXT" 'at the end of every iteration'
+hs_prose "03-build says with or without a commit" "$BUILD_STAGE_TEXT" 'with or without a commit'
+hs_prose "03-build runs the gate-check after each gate" "$BUILD_STAGE_TEXT" 'gate-check'
+hs_prose "03-build keeps the residuals sentence and adds the 3-in-a-row stop" "$BUILD_STAGE_TEXT" 'unless the same check has failed 3 times in a row'
+hs_prose "03-build replaces the INFO clause with the scope stop" "$BUILD_STAGE_TEXT" 'stage-checks.sh" scope'
+if printf '%s\n' "$BUILD_STAGE_TEXT" | grep -qF 'is INFO for the reviewer'; then fail "hard-stops prose: 03-build no longer calls an out-of-plan file INFO"; else pass "hard-stops prose: 03-build no longer calls an out-of-plan file INFO"; fi
+VERIFY_STAGE_TEXT="$(cat "$HS_DOER_DIR/stages/04-verify.md")"
+hs_prose "04-verify runs budget after a quick fix" "$VERIFY_STAGE_TEXT" 'stage-checks.sh" budget'
+hs_prose "04-verify runs scope after cleanup" "$(printf '%s\n' "$VERIFY_STAGE_TEXT" | grep -F 'stage-checks.sh" scope')" 'after cleanup'
+AC_STAGE_TEXT="$(cat "$HS_DOER_DIR/stages/01-ac.md")"
+hs_prose "01-ac pins the tracker kind literal" "$AC_STAGE_TEXT" 'kind: "jira"'
+hs_prose "01-ac checks the Jira credentials before the fetch" "$AC_STAGE_TEXT" 'jira_auth_email'
+if printf '%s\n' "$AC_STAGE_TEXT" | grep -qF 'stage-checks.sh" budget'; then fail "hard-stops prose: 01-ac has no budget call (the first checkpoint is the Sync into Stage 2)"; else pass "hard-stops prose: 01-ac has no budget call (the first checkpoint is the Sync into Stage 2)"; fi
+hs_prose "loop.md says the hard stop wins over the iteration-3 hatch" "$(cat "$REPO_ROOT/lib/loop.md")" 'hard stop'
+HS_STATE_TEXT="$(cat "$REPO_ROOT/lib/state.md")"
+for hs_word in 'run-rules.md' 'timeout_minutes' 'run.streaks' '.stop' 'streak_keys'; do
+  hs_prose "state.md documents $hs_word" "$HS_STATE_TEXT" "$hs_word"
+done
+hs_prose "jira.sh usage says the hard-stop comment is authorized" "$(cat "$REPO_ROOT/lib/helpers/jira.sh")" 'hard stop'
+CHANGELOG_723="$(awk '/^## 7\.23\.0/{g=1;next} g&&/^## /{exit} g' "$REPO_ROOT/CHANGELOG.md")"
+hs_prose "CHANGELOG has a 7.23.0 entry about the budget" "$CHANGELOG_723" 'budget'
+hs_prose "CHANGELOG 7.23.0 states there is no in-session hard limit" "$CHANGELOG_723" 'in-session'
+hs_prose "CHANGELOG 7.23.0 defines a turn and USD as lower bounds" "$CHANGELOG_723" 'lower bound'
+hs_prose "CHANGELOG 7.23.0 says the timeout counts from created_at" "$CHANGELOG_723" 'created_at'
+hs_prose "CHANGELOG 7.23.0 says the Stage 5 squash gate is not checked" "$CHANGELOG_723" 'squash'
+hs_prose "CHANGELOG 7.23.0 says imported tickets without plan files are not scope-checked" "$CHANGELOG_723" 'not scope-checked'
+hs_prose "CHANGELOG 7.23.0 states the escape hatch change" "$CHANGELOG_723" 'escape hatch'
+hs_prose "CHANGELOG 7.23.0 says the last error is the gate's message" "$CHANGELOG_723" 'last error'
 
 echo
 echo "Results: $PASS passed, $FAIL failed"

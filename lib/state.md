@@ -21,6 +21,7 @@ ${CLAUDE_CONFIG_DIR:-$HOME/.claude}/wk/
     ├── metadata.json                  # doer tickets (schema below)
     ├── bugfix.json                    # bugfix tickets (schema in skills/bugfix/SKILL.md)
     ├── ticket.md                      # bugfix only: raw Jira description + comments
+    ├── run-rules.md                   # optional, written by the dev or KESTRA: budget override lines (see "Hard stops state")
     ├── ac-draft.json                  # Stage 1 scratch (skills/doer/stages/01-ac.md), deleted at Step 6
     ├── lesson-issue-<slug>.json       # prepared issue for a general lesson (05-wrapup.md step 2), deleted after the step 2 write
     ├── lesson-issue-<slug>.json.result # outcome of the send: `attempting` or the final line; kept, it is the resume guard
@@ -60,7 +61,7 @@ the next `start` in this repo if the process died without cleaning up.
 {"jira_base_url": "https://jira.example.com", "jira_token_env": "JIRA_PROD_PAT", "jira_auth_email": null}
 ```
 
-Read and written only through `lib/helpers/jira.sh` (`set-url`, `set-token-env`, `set-auth-email`, `config`). Per-project: different repos can point at different Jira instances. `jira_token_env` names the environment variable holding the token (default `JIRA_PAT` if absent); the token itself is never persisted, only its env var's name. `jira_auth_email` is optional and switches auth from Bearer (Jira Server/DC) to HTTP Basic `email:token` (required for Atlassian Cloud, `*.atlassian.net`). Set up guided via `/wk:setup`, or one-shot via `/wk:jira <url>`.
+The Jira keys are read and written only through `lib/helpers/jira.sh` (`set-url`, `set-token-env`, `set-auth-email`, `config`); an optional hand-edited `budget` object (`max_turns`, `max_usd`, `timeout_minutes`) holds the per-project budget defaults and is read by `stage-checks.sh budget` (see "Hard stops state"). Per-project: different repos can point at different Jira instances. `jira_token_env` names the environment variable holding the token (default `JIRA_PAT` if absent); the token itself is never persisted, only its env var's name. `jira_auth_email` is optional and switches auth from Bearer (Jira Server/DC) to HTTP Basic `email:token` (required for Atlassian Cloud, `*.atlassian.net`). Set up guided via `/wk:setup`, or one-shot via `/wk:jira <url>`.
 
 ## .doer/entry-points.json
 
@@ -146,6 +147,21 @@ Stage statuses: `pending | in_progress | complete | skipped | imported`. `ac`, `
 Optional `test_weakening_justifications`: an array of `{path, line_text, reason}` (trimmed removed line text, non-blank reason) written only by the Stage 3 orchestrator after the dev gives an explicit reason. `stage-checks.sh pre-review` downgrades a `weakened-tests` removed-assertion BLOCKER to INFO by count per `(path, line_text)`. Exit 2 means the base is unusable or git failed: stop and report it, never read it as an empty or clean result.
 
 Since 7.9.0, each `ac.source_map` row also carries `origins` (the ticket bullet(s) it came from, with section), `added_by` (which self-review finding or dev edit introduced it, if not from Step 5), and `fidelity` (how well the landed AC restates it). Tickets created before 7.9.0 have `source_map` rows without these fields; `01-ac.md`'s Present renders them with Section `unknown` and Fidelity `unreviewed`, which counts as needing attention.
+
+## Hard stops state (stage-checks.sh budget, streak, credentials, scope, stop, recheck)
+
+`intake.tracker.kind` is the literal `"jira"` for a ticket fetched from Jira (the hard-stop checks compare it case-insensitively); `source_id` is the Jira key used for the comment and `source_url` must equal `<base_url>/browse/<source_id>` for the comment to be posted.
+
+Budget, per ticket and cumulative. `max_turns`, `max_usd` and `timeout_minutes` resolve per key: a line `- max_turns: 120` (the dash and `=` instead of `:` optional, one key per line) in `.doer/tickets/<ID>/run-rules.md`, else the same key in the `budget` object of `.doer/config.json` (hand-edited, no setter), else the built-in 300 turns, 20 USD, 240 minutes. A value that is not a positive number is ignored; a malformed config is exit 2. A turn is one main-thread request counted by `cost.sh record` (the sum of `by_stage[].requests`; sub-agent requests do not count) and USD is `total_usd` of whole sessions, so both are lower bounds when the record's `status` is not `known`: they are listed under `unknown` but a lower bound that reaches the limit still stops. `timeout_minutes` counts wall-clock minutes since `created_at`, pauses included (a best-effort start: an unparseable one is `unknown`). `.stop` and `run.streaks` below are written only by `stage-checks.sh`. Each of its hard-stop commands exits 0 clear, 1 on a stop condition and 2 when it cannot decide: exit 2 means stop and report, never clear.
+
+```json
+"run": {"streaks": {"plan": 0, "suite": 1, "pre-review:tests": 2}},
+"stop": {"reason": "budget | repeated-failure | credential-missing | scope", "check_or_credential": "max_usd", "last_error": null,
+         "detail": "usd 21.5 >= 20", "base": null, "cost_usd": 21.5, "cost_reason": null,
+         "streak_keys": [], "stopped_at": "<ISO8601>"}
+```
+
+`run.streaks` counts consecutive failed gate runs per check key (`plan`, `suite`, `pre-review:<blocker kind>`); a pass or a different check failing resets a key, a command that is not set leaves it as it is, and a third failure writes nothing there (the `stop` write records the keys in `streak_keys`). `.stop` holds the one blocker of the run: `last_error` and `detail` are cut to 500 characters and are `withheld: diff text` for the `secrets`, `ac-leak` and `weakened-tests` checks (their text is diff lines, a secret's matched value among them), `cost_usd` is null with the record's `cost_reason` when unknown, and `base` is set for a scope stop so `recheck` can re-run it. The ticket stays `in_progress`. `recheck` deletes `.stop` when its cause no longer holds (a repeated-failure stop clears without a re-run and resets only its gate's keys). The same fields go to Jira as a comment when the ticket is Jira-tracked, `base_url` is set, the token is present (Atlassian Cloud also needs `jira_auth_email`) and `source_url` matches; otherwise the stop is only recorded.
 
 ## Writing metadata.json (and bugfix.json)
 

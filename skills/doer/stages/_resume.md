@@ -8,13 +8,18 @@ Entered when `/doer <TICKET-ID>` finds an existing `./.doer/tickets/<TICKET-ID>/
 
 2. **Version stamp check.** `"${CLAUDE_PLUGIN_ROOT}/lib/helpers/metadata.sh" version-check "<TICKET-ID>" "<SKILL frontmatter version>"` compares the MAJOR of `metadata.skill_version` against the MAJOR of the SKILL frontmatter version. On `incompatible <old> vs <current>` (exit 1), STOP and narrate: *"This ticket was created with skill v<old> and its schema is incompatible with v<current>. Finish it by hand or recreate it with /doer."* Do not attempt to auto-migrate.
 
-2.5. **Cost session.** Register this session: `"${CLAUDE_PLUGIN_ROOT}/lib/helpers/cost.sh" enter "<TICKET-ID>"`. It writes once only when the session is not yet in `cost_sessions`, does nothing for tickets created without tracking, and never fails the flow.
-
 3. If `metadata.status == "complete"`, narrate the ticket summary and stop (nothing to resume; the dev can read `metadata.json` directly or run `/doer cleanup-history`).
 
 4. Check out `metadata.branch` if not already on it.
 
 5. Run `"${CLAUDE_PLUGIN_ROOT}/lib/helpers/workspace-guard.sh" acquire "<TICKET-ID>" doer` (contract: `lib/workspace-guard.md`). This is a precondition, not a suggestion; on failure (`LOCKED`), stop and surface it.
+
+5.5. **Cost session and hard stops, only now that the branch is checked out and the lock is held** (a write before the lock could cross another session's). In this order, each command on its own:
+   - Register this session: `"${CLAUDE_PLUGIN_ROOT}/lib/helpers/cost.sh" enter "<TICKET-ID>"`. It writes once only when the session is not yet in `cost_sessions`, does nothing for tickets created without tracking, and never fails the flow.
+   - `"${CLAUDE_PLUGIN_ROOT}/lib/helpers/stage-checks.sh" recheck "<TICKET-ID>"`: with no `.stop` it changes nothing; with one it clears it when its cause no longer holds. Exit 1 narrates the stored blocker and ends the turn; it never calls `stop` (a blocked ticket must not rewrite `.stop` or post a second Jira comment on every `/doer <ID>`).
+   - `"${CLAUDE_PLUGIN_ROOT}/lib/helpers/stage-checks.sh" budget "<TICKET-ID>"`.
+   - `"${CLAUDE_PLUGIN_ROOT}/lib/helpers/stage-checks.sh" credentials "<TICKET-ID>"`.
+   An exit 1 from `budget` or `credentials` runs `stop` (procedure in `SKILL.md`, "Hard stops") and ends the turn. For all of these, exit 2 means stop and report, never clear.
 
 6. Route by `metadata.stages.<current_stage>.status`:
    - `pending` → start the stage normally.

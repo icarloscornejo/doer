@@ -12,7 +12,7 @@ description: >-
   branch that merges straight to its base branch: no PR description, and the closing line
   says merge and push. For bug triage from a Jira ticket use /wk:bugfix instead.
   For locale or Jira config use /wk:setup, /wk:locale, or /wk:jira instead.
-version: 7.22.0
+version: 7.23.0
 user-invocable: true
 allowed-tools: [Read, Write, Edit, Grep, Glob, Bash, AskUserQuestion, Agent, Skill, EnterPlanMode, ExitPlanMode]
 ---
@@ -63,9 +63,24 @@ Every `/doer ...` invocation, in order:
 
 **Version stamp.** New tickets record `skill_version` from this frontmatter. On resume, `"${CLAUDE_PLUGIN_ROOT}/lib/helpers/metadata.sh" version-check "<TICKET-ID>" "<this frontmatter's version>"` compares the ticket's MAJOR against the current MAJOR; on `incompatible <old> vs <current>` (exit 1), stop and narrate: the ticket was created with an incompatible schema; finish it by hand or recreate it. No auto-migration machinery exists; if a future 7.x change ever needs one, it will be written then.
 
-**Implicit activation:** natural language ("keep going", "pause here") with an active ticket (`status == "in_progress"` under `./.doer/tickets/*/metadata.json`) is a directive to the orchestrator, not a new query. There is no `pause` command: state persists after every Agent return; `stop` / `wait` / `hold on` halts, anything else resumes.
+**Implicit activation:** natural language ("keep going", "pause here") with an active ticket (`status == "in_progress"` under `./.doer/tickets/*/metadata.json`) is a directive to the orchestrator, not a new query. There is no `pause` command: state persists after every Agent return; `stop` / `wait` / `hold on` halts, anything else resumes, except while `.stop` is set (see "Hard stops": a bare `ok` only repeats the blocker).
 
 **Stages cannot be skipped manually.** The only skip path is Stage 1's pre-existing-work detection; the orchestrator decides.
+
+## Hard stops
+
+A run stops on its own, and says why, instead of burning time and money. Claude Code has no turn or USD limit Doer can set from inside a session, so the checks run at the stage boundaries (Transition Sync, `lib/sync.md`, and step 5.5 of `_resume.md`) and after each gate run; a stop takes effect at the next check. The reasons are exactly `budget`, `repeated-failure`, `credential-missing` and `scope`. The budget (`max_turns`, `max_usd`, `timeout_minutes`) comes from the ticket's `run-rules.md`, then the `budget` block of `.doer/config.json`, then the built-in 300 / 20 / 240 (`lib/state.md`).
+
+**gate-check.** After a gate run (Stage 2 `stage-checks.sh plan`; Stage 3 `pre-review`, and the exit-gate suite), each command on its own, never piped or chained:
+1. `"${CLAUDE_PLUGIN_ROOT}/lib/helpers/stage-checks.sh" streak "<TICKET-ID>" <gate> --failed <keys> --missing <keys>`. The gates are `plan`, `suite` and `pre-review`; the key of `plan` and `suite` is the gate name and the keys of `pre-review` are `pre-review:<blocker kind>` (`tests`, `lint`, `typecheck`, `scope`, `secrets`, `ac-leak`, `weakened-tests`). Pass every kind with a BLOCKER as failed. A command that is not set is passed as missing, mapped `test_command` to `pre-review:tests`, `lint_command` to `pre-review:lint` and `typecheck_command` to `pre-review:typecheck`.
+2. Stage 3 only: `"${CLAUDE_PLUGIN_ROOT}/lib/helpers/stage-checks.sh" scope "<TICKET-ID>" "<base>"`. Exit 2 means the base is unusable or git failed; no plan files at all is a skip, not a stop.
+3. `"${CLAUDE_PLUGIN_ROOT}/lib/helpers/stage-checks.sh" budget "<TICKET-ID>"`.
+
+Run all three before acting on the gate result. If any exits 1, call `stop` at most once, for the first in the order budget, scope, repeated-failure: `"${CLAUDE_PLUGIN_ROOT}/lib/helpers/stage-checks.sh" stop "<TICKET-ID>" <reason> --check <name> --error "<text>" --detail "<text>"` (scope adds `--base "<base>"`, a repeated-failure adds `--streak-keys <keys>` with the keys `streak` printed). `--check` carries the key (`pre-review:tests`, `max_usd`, the credential variable name). The `--error` text is the gate's own message: for `plan` the helper's `files_missing`, `files_unexpected`, `ac_uncovered` and failed high-risk assumption ids; for `pre-review` the `detail` of the blocker whose key is the `--check` and of no other; for the suite the `bounded.sh` `status:`, exit code and `fails:` line. Never put the diff text of a `secrets`, `ac-leak` or `weakened-tests` finding in `--error` or `--detail`: `stop` replaces both with `withheld: diff text` for those checks, and nothing else of them is stored or posted. Then narrate the blocker and end the turn. Exit 2 means stop and report, never clear, for every command in this section ("exit 2 means stop and report").
+
+**Stage entry.** `lib/sync.md` and step 5.5 of `_resume.md` run, each on its own, `"${CLAUDE_PLUGIN_ROOT}/lib/helpers/stage-checks.sh" recheck "<TICKET-ID>"` (clears a stop whose cause is gone, exit 1 narrates it and never calls `stop`), then `budget`, then `"${CLAUDE_PLUGIN_ROOT}/lib/helpers/stage-checks.sh" credentials "<TICKET-ID>"` (a ticket tracked in Jira whose token variable, or `jira_auth_email` on Atlassian Cloud, is missing); an exit 1 from `budget` or `credentials` calls `stop` once. Stage 5 is checked at its entry and on a resume, not inside it.
+
+**Clearing a stop.** While `.stop` is set a bare `ok`, an empty reply or an unrelated comment only repeats the blocker and how to clear it; `recheck` runs on `/doer <ID>` or on the dev's explicit instruction to retry. A budget stop clears when the limit is raised in `run-rules.md` (the timeout counts from `created_at`, so a long pause needs it too); a credential stop when the variable is exported; a scope stop by reverting the files and committing the revert as `doer(<TICKET-ID>): revert out-of-scope <path>` (the check reads `base...HEAD`, an uncommitted revert is invisible), or, on the dev's explicit instruction, by one `metadata.sh write` that does append `{path, change: "edit", reason}` to `plan.files`; then `recheck`. A repeated-failure stop clears without a re-run and resets only its gate. The Jira comment on a stop is authorized by the ticket's own criterion (Jira configured, token present, the ticket's `source_url` on the configured Jira); otherwise the stop is only recorded.
 
 ## Agent invocation contract
 

@@ -81,3 +81,5 @@ Remaining BLOCKERs = still_open + new. Zero → converged. Otherwise next iterat
 ## Max iterations without convergence
 
 Narrate: *"The build loop did not converge after 3 iterations. <N> BLOCKERs remain: <list>. Options: 1) one more iteration, 2) accept and continue, 3) pause."* Record `loop_outcome` as `converged` or `accepted_with_residuals`; on pause, leave the stage `in_progress` for a later resume.
+
+The hard stop wins over this hatch: `pre-review` and its gate-check run at the end of every iteration (`03-build.md`), so a check that failed in three consecutive iterations has already stopped the run (`SKILL.md`, "Hard stops") and the dev is not asked to accept its residuals.

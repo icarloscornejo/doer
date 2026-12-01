@@ -20,9 +20,11 @@ The only events that end a turn:
 4. A plain-chat question asking for approval, edits, or rejection of an already-drafted team-facing artifact (PR description, spike). The artifact goes to chat as plain text and the turn ends right there; persisting it or closing the ticket before the dev's reply is prohibited.
 5. A plain-chat question asking for a free-text reason that will be persisted as the dev's words (for example Stage 4's acceptance or override reason). The turn ends right there; a bare `ok`/`yes`/empty reply is not a reason, ask again, and never fill one in yourself.
 
+6. A hard stop (`SKILL.md`, "Hard stops"): the budget was reached, one check failed 3 times in a row, a credential is missing, or the change went outside the plan. The blocker is narrated, the state holds `.stop`, and the turn ends right there; so does a hard-stop check that exits 2 (exit 2 means stop and report, never clear).
+
 Everything else, including stage transitions and loop iterations, chains in the same turn. MUST NOT ask "Continue?" / "Shall I proceed?" / "Ready for Stage N?" between stages or iterations; the user opted in by starting the ticket. Narrate *"Stage N complete. Continuing to Stage N+1..."* and keep going.
 
-After a turn DID end, interpret the next user message as: a halt signal → stop and narrate how to resume; a direct answer to the question just asked → use it; anything else (`ok`, `yes`, an unrelated comment, empty) → read `metadata.json` and run the next pending action without further prompting.
+After a turn DID end, interpret the next user message as: a halt signal → stop and narrate how to resume; a direct answer to the question just asked → use it; anything else (`ok`, `yes`, an unrelated comment, empty) → read `metadata.json` and run the next pending action without further prompting. The one exception is a ticket whose `metadata.stop` is set: there a bare `ok`/`yes`, an empty reply or an unrelated comment only repeats the blocker and how to clear it; `recheck` runs only on `/doer <ID>` or on the dev's explicit instruction to retry.
 
 ## AskUserQuestion vs plain chat
 

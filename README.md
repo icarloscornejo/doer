@@ -104,4 +104,4 @@ written to disk.
 
 ---
 
-<p align="center"><sub>Plugin version 7.22.0. MIT licensed.</sub></p>
+<p align="center"><sub>Plugin version 7.23.0. MIT licensed.</sub></p>

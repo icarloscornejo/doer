@@ -450,6 +450,10 @@ done
 # shellcheck source=lib/lesson-issue-tests.sh
 . "${REPO_ROOT}/tests/lib/lesson-issue-tests.sh"
 
+# --- DOER-5 per-ticket budget and hard stops (own file, same sourcing model) ---
+# shellcheck source=lib/hard-stops-tests.sh
+. "${REPO_ROOT}/tests/lib/hard-stops-tests.sh"
+
 # --- lessons.sh prune ---
 LESSONS_TEST_DIR="$TMPDIR_TEST/lessons"
 mkdir -p "$LESSONS_TEST_DIR"
