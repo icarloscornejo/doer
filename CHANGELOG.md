@@ -2,6 +2,20 @@
 
 All notable changes to the Doer Work Kit. Follows SemVer. History for 1.x through 6.9.0 is archived at [`docs/CHANGELOG-archive-6x.md`](./docs/CHANGELOG-archive-6x.md).
 
+## 7.24.0
+
+### Added
+
+- **The cost record keeps wall time and transcript paths, and `cost.sh sum` adds them up per product (DOER-6).** `cost.sh record` now returns `wall_seconds` (whole seconds from `created_at` to the stage 5 close, else to the time of the record; `null` when `created_at` is missing, unparseable or later than the end, and for bugfix tickets), `by_stage[N].wall_seconds` (the stage window, never negative) and `sessions[].transcripts` (absolute paths of the main and subagent transcript files read for that session). The new `cost.sh sum [--from YYYY-MM-DD] [--to YYYY-MM-DD] [<repo root>...]` reads the stored `cost` of every closed ticket (`.doer/tickets/*/metadata.json` and `bugfix.json`) of each root and prints one JSON object; it recomputes nothing, so there is no second cost source, price table or transcript parser.
+- **Shape of `sum`, stable for scripts** (every key always present; an empty range gives zeros, empty maps and an empty list): `{"from", "to", "repos": [...], "totals": {"tickets", "partial", "unknown", "usd", "input_tokens", "output_tokens", "cache_read_tokens", "cache_creation_tokens", "wall_seconds", "without_wall"}, "by_project": {"<KEY>": {...}}, "by_repo": {"<repo>": {...}}, "unknown_tickets": [{"ticket_id", "repo", "reason"}]}`. Each `by_project` and `by_repo` entry has `tickets`, `partial`, `usd`, the four token counts and `wall_seconds`. `from` and `to` are `null` when not given. Exit 2 only for a bad flag, a date that is not a real calendar day or `--from` after `--to`; everything else exits 0 (no `jq` prints nothing: treat empty output as a failure).
+- **Which ticket lands where.** A ticket counts when it is `complete`; its day is the UTC day of `cost.recorded_at` (else `completed_at`), both bounds inclusive. The project is the ticket id without its last `-<digits>`; the repo is the basename of the root's main working tree (a worktree reports its main repo, a non-git root its own directory name). A `known` or `partial` record is summed; a ticket with no record, an `unknown` one, no total or no usable day is listed once in `unknown_tickets` with its reason and adds nothing to the sums.
+
+### Known limits
+
+- `wall_seconds` counts pauses, and the stage windows start at the first session registration, so they do not add up to the ticket's figure. Tickets closed before 7.24.0 and bugfix tickets have no wall time: they are summed with 0 and counted in `totals.without_wall`; their records are not rebuilt.
+- A range selects by the close day (`recorded_at`, so a re-record moves a ticket), not by when the work happened. Two different repos with the same basename share one `by_repo` key.
+- Nothing dedupes tickets: a directory that holds both `metadata.json` and `bugfix.json`, or the same ticket directory reached through a main checkout and a worktree that both keep it, counts twice. The repo name is the parent of the common git dir, so a submodule or a `--separate-git-dir` repo is not named correctly. A missing root or an unparseable ticket file is skipped without a message, and the totals sum floats in group order (not rounded).
+
 ## 7.23.0
 
 ### Added

@@ -14,6 +14,8 @@
 #   record <ID> [--file F]     print the cost record (one JSON object, exit 0)
 #   unknown "<reason>"         print an unknown record (fallback for prose)
 #   summary <ID> [--file F]    short text of the cost stored in the ticket metadata (exit 0)
+#   sum [--from D] [--to D] [<repo root>...]   cost, tokens and wall time of the closed tickets summed per
+#                              Jira project and per repo, one JSON object (exit 2 only for a bad flag or date)
 #   floor <session.jsonl>      how much context one session re-sends on every call (exit 0)
 #
 # cost.sh floor <session.jsonl>: input is a main session file (projects/*/<session>.jsonl). A file whose
@@ -70,12 +72,12 @@ DAILY_HIT='if type == "object" and has($id) then (.[$id] | if type == "number" a
 SNAPSHOT_HIT='if type == "object" and .sessionId == $id then (.sessionCostUsd | if type == "number" and . >= 0 then . else null end) else empty end'
 BEST_VALUE='map(select(. != null)) | if length == 0 then null else max end'
 SAMPLE_OBJECT='{id: $id, ts: $ts, usd: $usd}'
-UNKNOWN_RECORD='{status: "unknown", total_usd: null, reason: $reason, scope: $scope, input_tokens: null, output_tokens: null, cache_read_tokens: null, cache_creation_tokens: null, sessions: [], by_stage: null, by_stage_reason: $reason, unassigned_usd: null, recorded_at: $ts}'
+UNKNOWN_RECORD='{status: "unknown", total_usd: null, reason: $reason, scope: $scope, input_tokens: null, output_tokens: null, cache_read_tokens: null, cache_creation_tokens: null, sessions: [], by_stage: null, by_stage_reason: $reason, unassigned_usd: null, wall_seconds: null, recorded_at: $ts}'
 ENTER_STATE='if (.cost_sessions | type) != "array" then "untracked" elif any(.cost_sessions[]?; type == "object" and .id == $id) then "registered" else "missing" end'
 SESSION_IDS='try ([.cost_sessions[]? | select(type == "object") | .id | select(type == "string")] | .[]) catch empty'
 ONE_OBJECT='length == 1 and (.[0] | type == "object")'
-NO_TRANSCRIPT='{sid: $sid, found: false, files: []}'
-TRANSCRIPT_SESSION='{sid: $sid, found: true, files: .}'
+NO_TRANSCRIPT='{sid: $sid, found: false, files: [], paths: []}'
+TRANSCRIPT_SESSION='{sid: $sid, found: true, files: ., paths: $ARGS.positional}'
 # jq-compat:end
 
 # jq-compat:begin transcript_events
@@ -113,9 +115,9 @@ TRANSCRIPT_EVENTS='def amount: if type == "number" then . else 0 end;
          prev_1h: ($previous.value.message.usage.cache_creation | if type == "object" then (.ephemeral_1h_input_tokens | amount) else 0 end)}]}'
 # jq-compat:end
 
-# jq-compat:begin record
-RECORD_PROGRAM='
-def total(f): (map(f) | add) // 0;
+# jq-compat:begin epoch
+# Shared by the record and the sum programs: an ISO 8601 timestamp with seconds to epoch seconds.
+EPOCH_DEFS='
 def epoch_raw:
   if type != "string" then null else
     (capture("^(?<y>[0-9]{4})-(?<mo>[0-9]{2})-(?<d>[0-9]{2})T(?<h>[0-9]{2}):(?<mi>[0-9]{2}):(?<s>[0-9]{2})(?<f>\\.[0-9]+)?(?<z>Z|[+-][0-9]{2}:?[0-9]{2})$") // null) as $p
@@ -126,6 +128,12 @@ def epoch_raw:
       end
   end;
 def epoch: try epoch_raw catch null;
+'
+# jq-compat:end
+
+# jq-compat:begin record
+RECORD_PROGRAM='
+def total(f): (map(f) | add) // 0;
 # A model matches its table key exactly, or the key followed by -YYYYMMDD; never by prefix.
 def rate_for($table; $model):
   if ($model | type) != "string" then null else
@@ -262,7 +270,8 @@ def context: .i + .cr + .c5 + .c1;
                  | ($compactions_at | map(select(in_window($window)))) as $compactions_in_stage
                  | ($in_stage | map(select(.counted)) | group_by(.sid) | map(sort_by([.t, .pool_pos]) | {first: .[0].ctx, last: .[-1].ctx})) as $per_session
                  | {key: $window.key,
-                    value: {requests: ($in_stage | map(select(.counted)) | length),
+                    value: {wall_seconds: ([$window.hi - $window.lo, 0] | max | floor),
+                            requests: ($in_stage | map(select(.counted)) | length),
                             context_entry: (if ($per_session | length) == 1 then $per_session[0].first else null end),
                             context_exit: (if ($per_session | length) == 1 then $per_session[0].last else null end),
                             growth_tokens: (if ($per_session | length) == 0 then null else ($per_session | total(.last - .first)) end),
@@ -277,7 +286,13 @@ def context: .i + .cr + .c5 + .c1;
               unassigned: (if ($reasons | length) > 0 then null else (($priced_at | outside_all($windows) | usd_sum) + ($compactions_at | outside_all($windows) | usd_sum)) end)}
          end
      end) as $stage_result
+# The ticket ends at its stage 5 close when it has one (a later re-record must not measure up to today);
+# stages is guarded because a bugfix ticket keeps strings there.
+| (($doc.stages | if type == "object" then .["5"] else null end) | if type == "object" then (.completed_at | epoch) else null end) as $stage5_end
+| (($doc.created_at | epoch) as $created | ($stage5_end // $now_epoch) as $end
+   | if $created == null or $end == null or $end < $created then null else ($end - $created | floor) end) as $wall
 | {
+    wall_seconds: $wall,
     status: (if ($reasons | length) > 0 then "unknown" elif ($unpriced | length) > 0 then "partial" else "known" end),
     total_usd: (if ($reasons | length) > 0 then null else (([$priced[] | .usd | select(. != null)] | add // 0) + $compaction_usd) end),
     reason: (if ($reasons | length) > 0 then ($reasons | join("; ")) elif ($unpriced | length) > 0 then "not priced: \($unpriced | join(", "))" else null end),
@@ -293,7 +308,8 @@ def context: .i + .cr + .c5 + .c1;
          entry_context_tokens: (($infos | map(select(.id == $session.id)) | .[0].entry) // null),
          cost_usd: (if $found and $table_ok then (([$mine[] | .usd | select(. != null)] | add // 0) + ([$compactions[] | select(.sid == $session.id) | .usd | select(. != null)] | add // 0)) else null end),
          input_tokens: (if $found then ($mine | total(.i)) else null end),
-         output_tokens: (if $found then ($mine | total(.o)) else null end)})),
+         output_tokens: (if $found then ($mine | total(.o)) else null end),
+         transcripts: (($by_sid[$session.id] // {}).paths // [])})),
     by_stage: $stage_result.value,
     by_stage_reason: $stage_result.reason,
     unassigned_usd: $stage_result.unassigned,
@@ -345,6 +361,89 @@ cmd_summary() {
   else
     echo "cost: could not read the cost record"
   fi
+  return 0
+}
+
+# cost.sh sum: reads only the cost already stored in each closed ticket, never recomputes it.
+# A file is kept only when it holds exactly one JSON object; every jq program here sits in a block
+# because the compat sweep only scans marked parts.
+# jq-compat:begin sum
+SUM_FILE='if length == 1 and (.[0] | type) == "object" then {repo: $repo, dir: $dir, doc: .[0]} else empty end'
+SUM_REPOS='$ARGS.positional | unique'
+# A real calendar day: the round trip refuses 2026-02-30 (it comes back as March) and a bad month raises.
+SUM_DATE_OK='def date_ok:
+  . as $text | type == "string" and ($text | test("^[0-9]{4}-[0-9]{2}-[0-9]{2}$"))
+  and ((try ($text | strptime("%Y-%m-%d") | mktime | strftime("%Y-%m-%d")) catch null) == $text);
+'
+SUM_PROGRAM='def amount: if type == "number" then . else 0 end;
+def day_of: if type == "string" and test("^[0-9]{4}-[0-9]{2}-[0-9]{2}$") then (if date_ok then . else null end)
+  else (epoch | if . == null then null else (floor | strftime("%Y-%m-%d")) end) end;
+def sums: {tickets: length, partial: (map(select(.partial)) | length), usd: ((map(.cost.total_usd) | add) // 0),
+  input_tokens: ((map(.cost.input_tokens | amount) | add) // 0), output_tokens: ((map(.cost.output_tokens | amount) | add) // 0),
+  cache_read_tokens: ((map(.cost.cache_read_tokens | amount) | add) // 0), cache_creation_tokens: ((map(.cost.cache_creation_tokens | amount) | add) // 0),
+  wall_seconds: ((map(.cost.wall_seconds | amount) | add) // 0)};
+def grouped(f): group_by(f) | map({key: (.[0] | f), value: sums}) | from_entries;
+[.[] | select(.doc.status == "complete")
+  | .doc as $doc | (.doc.cost | if type == "object" then . else null end) as $cost
+  | (if ($doc.ticket_id | type) == "string" then $doc.ticket_id else .dir end) as $id
+  | (if $cost == null then {ok: false, reason: "ticket has no cost record"}
+     elif $cost.status == "unknown" then {ok: false, reason: ($cost.reason | if type == "string" and length > 0 then . else "cost record is unknown" end)}
+     elif ($cost.status == "known" or $cost.status == "partial") and ($cost.total_usd | type) == "number" then {ok: true}
+     else {ok: false, reason: "cost record has no total"} end) as $kind
+  | {repo, id: $id, project: ($id | sub("-[0-9]+$"; "")), cost: $cost, kind: $kind, partial: ($cost.status == "partial"),
+     day: ([$cost.recorded_at, $doc.completed_at] | map(day_of) | map(select(. != null)) | .[0])}] as $rows
+| ($rows | map(select(.day != null and ($from == "" or .day >= $from) and ($to == "" or .day <= $to)))) as $inrange
+| ($inrange | map(select(.kind.ok))) as $summed
+| ((($rows | map(select(.day == null)) | map({ticket_id: .id, repo, reason: "no usable date"}))
+    + ($inrange | map(select(.kind.ok | not)) | map({ticket_id: .id, repo, reason: .kind.reason}))) | sort_by([.repo, .ticket_id])) as $unknown
+| {from: (if $from == "" then null else $from end), to: (if $to == "" then null else $to end), repos: $repos,
+   totals: ($summed | sums) + {unknown: ($unknown | length), without_wall: ($summed | map(select((.cost.wall_seconds | type) != "number")) | length)},
+   by_project: ($summed | grouped(.project)), by_repo: ($summed | grouped(.repo)), unknown_tickets: $unknown}'
+# jq-compat:end
+
+sum_date_ok() { jq -ne --arg text "$1" "${SUM_DATE_OK}\$text | date_ok" > /dev/null 2>&1; }
+
+# sum [--from YYYY-MM-DD] [--to YYYY-MM-DD] [<repo root>...]: exit 2 for a bad flag or date, 0 otherwise.
+cmd_sum() {
+  local from="" to="" roots=() names=() seen="" root physical common base name file dir repos_json
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --from|--to)
+        [ $# -ge 2 ] || { echo "cost.sh sum: $1 needs a date" >&2; return 2; }
+        sum_date_ok "$2" || { echo "cost.sh sum: $1 is not a date (YYYY-MM-DD): $2" >&2; return 2; }
+        if [ "$1" = "--from" ]; then from="$2"; else to="$2"; fi
+        shift 2 ;;
+      -*) echo "Usage: cost.sh sum [--from YYYY-MM-DD] [--to YYYY-MM-DD] [<repo root>...]" >&2; return 2 ;;
+      *) roots+=("$1"); shift ;;
+    esac
+  done
+  if [ -n "$from" ] && [ -n "$to" ] && [[ "$from" > "$to" ]]; then
+    echo "cost.sh sum: --from is after --to" >&2; return 2
+  fi
+  [ ${#roots[@]} -gt 0 ] || roots=(.)
+  WORK="$(mktemp -d)" || return 0
+  : > "$WORK/sum.jsonl"
+  for root in "${roots[@]}"; do
+    physical="$(cd "$root" 2>/dev/null && pwd -P)" || continue
+    case "$seen" in *"|$physical|"*) continue ;; esac
+    seen="$seen|$physical|"
+    # The common git dir is relative to the root in a main checkout and absolute in a linked worktree.
+    common="$(cd "$physical" && git rev-parse --git-common-dir 2>/dev/null)"
+    if [ -n "$common" ] && base="$(cd "$physical" && cd "$common/.." 2>/dev/null && pwd -P)"; then
+      name="$(basename "$base")"
+    else
+      name="$(basename "$physical")"
+    fi
+    names+=("$name")
+    for file in "$physical"/.doer/tickets/*/metadata.json "$physical"/.doer/tickets/*/bugfix.json; do
+      [ -f "$file" ] || continue
+      dir="$(basename "$(dirname "$file")")"
+      jq -cs --arg repo "$name" --arg dir "$dir" "$SUM_FILE" "$file" >> "$WORK/sum.jsonl" 2>/dev/null || true
+    done
+  done
+  repos_json="$(jq -nc "$SUM_REPOS" --args "${names[@]}")"
+  jq -cs --arg from "$from" --arg to "$to" --argjson repos "$repos_json" "${EPOCH_DEFS}${SUM_DATE_OK}${SUM_PROGRAM}" "$WORK/sum.jsonl"
+  rm -rf "$WORK"
   return 0
 }
 
@@ -512,7 +611,7 @@ record_inner() {
   [ $# -ge 1 ] || { cmd_unknown "no ticket id given"; return 0; }
   parse_ticket_args "$@"
   [ -f "$TARGET" ] || { cmd_unknown "ticket file not found: $TARGET"; return 0; }
-  local sid="${CLAUDE_CODE_SESSION_ID:-}" sample="null" merge_def id file rates_json found
+  local sid="${CLAUDE_CODE_SESSION_ID:-}" sample="null" merge_def id file rates_json found paths
   [ -z "$sid" ] || sample="$(cmd_sample)"
   merge_def="$("$HERE/metadata.sh" cost-merge-def)"
   # An unreadable rate table is passed as null: the program then answers unknown with that reason.
@@ -525,22 +624,25 @@ record_inner() {
     case "$id" in */*) continue ;; esac
     : > "$WORK/files.jsonl"
     found=0
+    paths=()
     for file in "$PROJECTS_DIR"/*/"$id".jsonl "$PROJECTS_DIR"/*/"$id"/subagents/*.jsonl; do
       [ -f "$file" ] || continue
       found=1
+      # The record keeps the trace, so the path must not depend on the directory it was recorded from.
+      case "$file" in /*) paths+=("$file") ;; *) paths+=("$PWD/$file") ;; esac
       # Subagent files start from an empty context, so their lines are sidechain even without the flag.
       case "$file" in */subagents/*) under_subagents=true ;; *) under_subagents=false ;; esac
       jq -cRs --argjson under_subagents "$under_subagents" "$TRANSCRIPT_EVENTS" "$file" >> "$WORK/files.jsonl" 2>/dev/null || true
     done
     if [ "$found" -eq 1 ]; then
-      jq -cs --arg sid "$id" "$TRANSCRIPT_SESSION" "$WORK/files.jsonl"
+      jq -cs --arg sid "$id" "$TRANSCRIPT_SESSION" "$WORK/files.jsonl" --args "${paths[@]}"
     else
       jq -nc --arg sid "$id" "$NO_TRANSCRIPT"
     fi
   done < <({ jq -r "$SESSION_IDS" "$TARGET" 2>/dev/null; echo "$sid"; } | awk 'NF && !seen[$0]++') > "$WORK/transcripts.json"
   jq -c --argjson sample "$sample" --arg now "$(now_iso)" --arg scope "$SCOPE_TEXT" \
     --argjson rates "$rates_json" \
-    --slurpfile transcripts "$WORK/transcripts.json" "${merge_def}${RECORD_PROGRAM}" "$TARGET"
+    --slurpfile transcripts "$WORK/transcripts.json" "${merge_def}${EPOCH_DEFS}${RECORD_PROGRAM}" "$TARGET"
 }
 
 cmd_record() {
@@ -563,7 +665,8 @@ case "${1:-}" in
   record) shift; cmd_record "$@" ;;
   unknown) shift; cmd_unknown "$@" ;;
   summary) shift; cmd_summary "$@" ;;
+  sum) shift; cmd_sum "$@"; exit $? ;; # the status of sum must reach the caller, the last line is exit 0
   floor) shift; cmd_floor "$@" ;;
-  *) echo "Usage: cost.sh sample | enter <ID> [--file F] | record <ID> [--file F] | unknown \"<reason>\" | summary <ID> [--file F] | floor <session.jsonl>" >&2; exit 2 ;;
+  *) echo "Usage: cost.sh sample | enter <ID> [--file F] | record <ID> [--file F] | unknown \"<reason>\" | summary <ID> [--file F] | sum [--from D] [--to D] [<repo root>...] | floor <session.jsonl>" >&2; exit 2 ;;
 esac
 exit 0

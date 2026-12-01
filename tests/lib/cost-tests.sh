@@ -1283,7 +1283,7 @@ mkdir -p "$PH_SCRATCH/.doer/tickets/PH-1"
 cp .doer/tickets/PH-1/metadata.json "$PH_SCRATCH/.doer/tickets/PH-1/metadata.json"
 PH_PROCEDURE="$(cd "$PH_SCRATCH" && CLAUDE_CODE_SESSION_ID=ph-cur env -u CLAUDE_CODE_SESSION_ID "$COST_SH" record PH-1 2>/dev/null)"
 assert_eq "cost post-hoc: the documented procedure equals the registered-only figures" "true" \
-  "$(jq -n --argjson a "$PH_PROCEDURE" --argjson b "$PH_REGISTERED" '($a | del(.recorded_at)) == ($b | del(.recorded_at))' 2>/dev/null)"
+  "$(jq -n --argjson a "$PH_PROCEDURE" --argjson b "$PH_REGISTERED" '($a | del(.recorded_at, .wall_seconds, .by_stage["5"].wall_seconds)) == ($b | del(.recorded_at, .wall_seconds, .by_stage["5"].wall_seconds))' 2>/dev/null)"
 assert_eq "cost post-hoc: the real ticket file is untouched by the procedure" "$PH_BEFORE" "$(cksum < .doer/tickets/PH-1/metadata.json)"
 assert_eq "cost post-hoc: sessions[].entry_context_tokens equals the known entry context (100 + 1000 + 900)" "2000" \
   "$(printf '%s' "$PH_PROCEDURE" | jq -c '.sessions[0].entry_context_tokens' 2>/dev/null)"
@@ -1695,6 +1695,129 @@ assert_eq "DOER-1: lib/state.md documents that write stamps completed_at" "yes" 
   "$(grep -qF 'stamps `completed_at`' "${REPO_ROOT}/lib/state.md" && echo yes || echo no)"
 assert_eq "DOER-1: the 7.20.0 changelog entry mentions completed_at and by_stage" "yes" \
   "$(awk '/^## /{inside = ($2 == "7.20.0")} inside' "${REPO_ROOT}/CHANGELOG.md" | grep -F 'completed_at' | grep -qF 'by_stage' && echo yes || echo no)"
+
+# --- DOER-6 wall time per ticket and per stage ---
+cost_case
+unset CLAUDE_CODE_SESSION_ID
+tx_line 2026-01-01T00:30:00Z a 1 100 0 0 0 m-a | tx_put proj/wt-1.jsonl
+new_doc WT-1 '{"created_at":"2026-01-01T00:00:00Z","cost_sessions":[{"id":"wt-1","ts":"2026-01-01T00:00:00Z","usd":1}],"stages":{"1":{"status":"complete","completed_at":"2026-01-01T01:00:00Z"},"2":{"status":"complete","completed_at":"2026-01-01T02:00:00Z"},"5":{"status":"complete","completed_at":"2026-01-01T05:30:30Z"}}}'
+REC="$(cost_run record WT-1)"
+assert_eq "wall time: each stage reports the seconds of its window, the last one up to its close" '[3600,3600,12630]' \
+  "$(rec_field '[.by_stage["1"].wall_seconds, .by_stage["2"].wall_seconds, .by_stage["5"].wall_seconds]')"
+assert_eq "wall time: the ticket ends at the stage 5 close when it has one" '19830' "$(rec_field '.wall_seconds')"
+new_doc WT-2 '{"created_at":"2026-01-01T00:00:00Z","cost_sessions":[{"id":"wt-1","ts":"2026-01-01T00:00:00Z","usd":1}],"stages":{"1":{"status":"complete","completed_at":"2026-01-01T01:00:00Z"},"5":{"status":"in_progress"}}}'
+REC="$(cost_run record WT-2)"
+assert_eq "wall time: an open ticket ends now, as a whole number above the stage windows" '[true,true]' \
+  "$(rec_field '[(.wall_seconds | type == "number" and . == floor and . > 100000), (.by_stage["5"].wall_seconds | . == floor and . > 100000)]')"
+new_doc WT-3 '{"created_at":"2026-01-01T00:00:00.5Z","cost_sessions":[{"id":"wt-1","ts":"2026-01-01T00:00:00Z","usd":1}],"stages":{"1":{"status":"complete","completed_at":"2026-01-01T01:00:00.9Z"},"5":{"status":"complete","completed_at":"2026-01-01T02:00:00.4Z"}}}'
+REC="$(cost_run record WT-3)"
+assert_eq "wall time: fractional boundaries are floored to whole seconds" '[3600,7199]' "$(rec_field '[.by_stage["1"].wall_seconds, .wall_seconds]')"
+new_doc WT-4 '{"created_at":"2026-01-01T00:00:00Z","cost_sessions":[{"id":"wt-1","ts":"2026-01-01T03:00:00Z","usd":1}],"stages":{"1":{"status":"complete","completed_at":"2026-01-01T01:00:00Z"},"2":{"status":"complete","completed_at":"2026-01-01T02:00:00Z"},"5":{"status":"in_progress"}}}'
+REC="$(cost_run record WT-4)"
+assert_eq "wall time: a window closed before the first registration is empty, never negative" '[0,0]' \
+  "$(rec_field '[.by_stage["1"].wall_seconds, .by_stage["2"].wall_seconds]')"
+new_doc WT-5 '{"cost_sessions":[{"id":"wt-1","ts":"2026-01-01T00:00:00Z","usd":1}],"stages":{"5":{"status":"complete","completed_at":"2026-01-01T02:00:00Z"}}}'
+new_doc WT-6 '{"created_at":"not a date","cost_sessions":[{"id":"wt-1","ts":"2026-01-01T00:00:00Z","usd":1}],"stages":{"5":{"status":"complete","completed_at":"2026-01-01T02:00:00Z"}}}'
+new_doc WT-7 '{"created_at":"2026-01-02T00:00:00Z","cost_sessions":[{"id":"wt-1","ts":"2026-01-01T00:00:00Z","usd":1}],"stages":{"5":{"status":"complete","completed_at":"2026-01-01T02:00:00Z"}}}'
+assert_eq "wall time: a missing, invalid or later-than-the-end created_at gives null" '[null,null,null]' \
+  "$(printf '[%s,%s,%s]' "$(cost_run record WT-5 | jq -c '.wall_seconds')" "$(cost_run record WT-6 | jq -c '.wall_seconds')" "$(cost_run record WT-7 | jq -c '.wall_seconds')")"
+new_doc WT-8 '{"created_at":"2026-01-01T00:00:00Z","cost_sessions":[{"id":"wt-1","ts":"2026-01-01T00:00:00Z","usd":1}],"stages":{"0":"pending","5":"pending"}}'
+REC="$(cost_run record WT-8)"
+assert_eq "wall time: a bugfix-shaped ticket (string stages) still gets a full record, without stage times" '[true,null]' \
+  "$(rec_field '[(.status != "unknown" and (.total_usd | type == "number")), .by_stage]')"
+new_doc WT-9 '{"created_at":"2026-01-01T00:00:00Z","cost_sessions":[{"id":"wt-1","ts":"2026-01-01T00:00:00Z","usd":1}],"stages":"nope"}'
+REC="$(cost_run record WT-9)"
+assert_eq "wall time: a stages value that is not an object does not make the record unknown" '[true,true]' \
+  "$(rec_field '[(.status != "unknown"), (.wall_seconds | type == "number")]')"
+assert_eq "wall time: the unknown record has the field, null" '[true,null]' "$(cost_run unknown why | jq -c '[has("wall_seconds"), .wall_seconds]' 2>/dev/null)"
+cost_case
+unset CLAUDE_CODE_SESSION_ID
+new_doc WT-10 '{"ticket_id":"WT-10","status":"in_progress","created_at":"2026-01-01T00:00:00Z","cost_sessions":[{"id":"wt-1","ts":"2026-01-01T00:00:00Z","usd":1}],"stages":{"1":{"status":"complete","completed_at":"2026-01-01T01:00:00Z"},"5":{"status":"pending"}}}'
+tx_line 2026-01-01T00:30:00Z a 1 100 0 0 0 m-a | tx_put proj/wt-1.jsonl
+cost_run record WT-10 > "$COST_ROOT/wt10-record.json"
+"$METADATA_SH" write WT-10 '.status = "complete" | .summary = "s" | .commit_message = "c" | .pr_description = "skipped" | .cost = $cost[0] | .stages["5"].status = "complete"' --slurpfile cost "$COST_ROOT/wt10-record.json" --require 5:complete > /dev/null 2>&1
+assert_eq "wall time: the close stores the ticket and stage times in the ticket cost" '[true,true]' \
+  "$(ticket_jq WT-10 '[(.cost.wall_seconds | type == "number" and . == floor), (.cost.by_stage["1"].wall_seconds == 3600)]')"
+
+# --- DOER-6 transcript paths per session ---
+cost_case
+unset CLAUDE_CODE_SESSION_ID
+new_doc TP-1 '{"cost_sessions":[{"id":"tp-1","ts":"2026-01-01T00:00:00Z","usd":3},{"id":"tp-2","ts":"2026-01-01T00:00:00Z","usd":1}]}'
+tx_line 2026-01-01T00:10:00Z m1 r1 10 20 30 40 | tx_put proj/tp-1.jsonl
+tx_line 2026-01-01T00:13:00Z m3 r3 100 200 300 400 | tx_put proj/tp-1/subagents/agent-a.jsonl
+REC="$(cost_run record TP-1)"
+assert_eq "transcripts: a session lists its main file then its subagent files, absolute" \
+  "$(jq -nc --arg a "$COST_PROJECTS_DIR/proj/tp-1.jsonl" --arg b "$COST_PROJECTS_DIR/proj/tp-1/subagents/agent-a.jsonl" '[$a,$b]')" \
+  "$(rec_field '.sessions[] | select(.id == "tp-1") | .transcripts')"
+assert_eq "transcripts: a session with no file has an empty list" '[]' "$(rec_field '.sessions[] | select(.id == "tp-2") | .transcripts')"
+COST_PROJECTS_DIR="../projects"
+REC="$(cost_run record TP-1)"
+assert_eq "transcripts: a relative projects dir still gives absolute paths" '[true,2]' \
+  "$(rec_field '[(.sessions[] | select(.id == "tp-1") | .transcripts | all(startswith("/"))), (.sessions[] | select(.id == "tp-1") | .transcripts | length)]')"
+assert_eq "transcripts: the unknown record keeps an empty sessions list" '[]' "$(cost_run unknown why | jq -c '.sessions' 2>/dev/null)"
+
+# --- DOER-6 cost.sh sum: per Jira project and per repo over a date range ---
+cost_case
+unset CLAUDE_CODE_SESSION_ID
+SUM_COST() { # <status> <usd> <in> <out> <cr> <cc> <wall-or-null> <recorded_at>
+  jq -nc --arg st "$1" --argjson usd "$2" --argjson i "$3" --argjson o "$4" --argjson cr "$5" --argjson cc "$6" --argjson w "$7" --arg at "$8" \
+    '{status:$st,total_usd:$usd,input_tokens:$i,output_tokens:$o,cache_read_tokens:$cr,cache_creation_tokens:$cc,recorded_at:$at} + (if $w == null then {} else {wall_seconds:$w} end)'
+}
+SUM_PUT() { # <root> <dir> <file> <json>
+  mkdir -p "$1/.doer/tickets/$2"
+  printf '%s\n' "$4" > "$1/.doer/tickets/$2/$3"
+}
+SUM_TICKET() { # <root> <id> <cost-json> [file]
+  SUM_PUT "$1" "$2" "${4:-metadata.json}" "$(jq -nc --arg id "$2" --argjson c "$3" '{ticket_id:$id,status:"complete",cost:$c}')"
+}
+SUM_ALPHA="$COST_ROOT/alpha"; SUM_BETA="$COST_ROOT/beta"
+mkdir -p "$SUM_ALPHA" "$SUM_BETA"
+git -C "$SUM_ALPHA" init -q 2>/dev/null
+SUM_TICKET "$SUM_ALPHA" DOER-1 "$(SUM_COST known 1.5 10 20 30 40 100 2026-03-10T12:00:00Z)"
+SUM_TICKET "$SUM_ALPHA" DOER-2 "$(SUM_COST partial 2 1 1 1 1 null 2026-03-15T00:00:00Z)"
+SUM_TICKET "$SUM_ALPHA" ABC-7 "$(SUM_COST known 4 2 2 2 2 50 2026-04-01T00:00:00Z)"
+SUM_TICKET "$SUM_ALPHA" DOER-3 '{"status":"unknown","total_usd":null,"reason":"no transcript found","recorded_at":"2026-03-12T00:00:00Z"}'
+SUM_PUT "$SUM_ALPHA" DOER-4 metadata.json '{"ticket_id":"DOER-4","status":"in_progress"}'
+SUM_TICKET "$SUM_BETA" DOER-5 "$(SUM_COST known 1 1 1 1 1 null 2026-03-20T00:00:00Z)" bugfix.json
+SUM_TICKET "$SUM_BETA" OFF-1 "$(SUM_COST known 3 0 0 0 0 5 2026-03-31T23:00:00-06:00)"
+SUM_PUT "$SUM_BETA" DOER-6 metadata.json '{"ticket_id":"DOER-6","status":"complete","completed_at":"2026-03-21T10:00:00Z"}'
+SUM_PUT "$SUM_BETA" NODATE-1 metadata.json '{"ticket_id":"NODATE-1","status":"complete"}'
+SUM_PUT "$SUM_BETA" WEIRD-1 metadata.json '{"ticket_id":"WEIRD-1","status":"complete","cost":"weird","completed_at":"2026-03-22T00:00:00Z"}'
+SUM_PUT "$SUM_BETA" DATEONLY-1 metadata.json '{"ticket_id":"DATEONLY-1","status":"complete","completed_at":"2026-03-25"}'
+SUM_PUT "$SUM_BETA" BADDATE-1 metadata.json '{"ticket_id":"BADDATE-1","status":"complete","completed_at":"2026-02-30"}'
+SUM_PUT "$SUM_BETA" NOTOTAL-1 metadata.json '{"ticket_id":"NOTOTAL-1","status":"complete","cost":{"status":"known","recorded_at":"2026-03-23T00:00:00Z"}}'
+SUM_PUT "$SUM_BETA" CORRUPT-1 metadata.json '{not json'
+SUM_PUT "$SUM_BETA" TWODOC-1 metadata.json '{"ticket_id":"TWODOC-1","status":"complete"} {"ticket_id":"TWODOC-1","status":"complete"}'
+SUM="$(cost_run sum --from 2026-03-01 --to 2026-03-31 "$SUM_ALPHA" "$SUM_BETA")"; SUM_EXIT=$?
+assert_eq "sum: exit 0 and one JSON object" "0 true" "$SUM_EXIT $(is_one_object "$SUM" && echo true || echo false)"
+assert_eq "sum: the whole object per project and per repo over the range (partial and bugfix tickets summed, April out)" \
+  '{"by_project":{"DOER":{"cache_creation_tokens":42,"cache_read_tokens":32,"input_tokens":12,"output_tokens":22,"partial":1,"tickets":3,"usd":4.5,"wall_seconds":100}},"by_repo":{"alpha":{"cache_creation_tokens":41,"cache_read_tokens":31,"input_tokens":11,"output_tokens":21,"partial":1,"tickets":2,"usd":3.5,"wall_seconds":100},"beta":{"cache_creation_tokens":1,"cache_read_tokens":1,"input_tokens":1,"output_tokens":1,"partial":0,"tickets":1,"usd":1,"wall_seconds":0}},"from":"2026-03-01","repos":["alpha","beta"],"to":"2026-03-31","totals":{"cache_creation_tokens":42,"cache_read_tokens":32,"input_tokens":12,"output_tokens":22,"partial":1,"tickets":3,"unknown":7,"usd":4.5,"wall_seconds":100,"without_wall":2},"unknown_tickets":[{"reason":"no transcript found","repo":"alpha","ticket_id":"DOER-3"},{"reason":"no usable date","repo":"beta","ticket_id":"BADDATE-1"},{"reason":"ticket has no cost record","repo":"beta","ticket_id":"DATEONLY-1"},{"reason":"ticket has no cost record","repo":"beta","ticket_id":"DOER-6"},{"reason":"no usable date","repo":"beta","ticket_id":"NODATE-1"},{"reason":"cost record has no total","repo":"beta","ticket_id":"NOTOTAL-1"},{"reason":"ticket has no cost record","repo":"beta","ticket_id":"WEIRD-1"}]}' \
+  "$(printf '%s' "$SUM" | jq -cS . 2>/dev/null)"
+assert_eq "sum: a non-git root is named after its directory, never a slash or a dot" '["alpha","beta"]' "$(printf '%s' "$SUM" | jq -c '.repos')"
+SUM="$(cost_run sum --from 2026-03-10 --to 2026-03-10 "$SUM_ALPHA")"
+assert_eq "sum: both bounds are inclusive" '[1,1.5]' "$(printf '%s' "$SUM" | jq -c '[.totals.tickets, .totals.usd]')"
+SUM="$(cost_run sum --from 2026-04-01 --to 2026-04-01 "$SUM_ALPHA" "$SUM_BETA")"
+assert_eq "sum: a timestamp with an offset lands on its UTC day" '["ABC","OFF"]' "$(printf '%s' "$SUM" | jq -c '.by_project | keys')"
+SUM="$(cost_run sum --from 2030-01-01 --to 2030-12-31 "$SUM_ALPHA")"
+assert_eq "sum: an empty range prints the same shape with zeros" \
+  '{"by_project":{},"by_repo":{},"from":"2030-01-01","repos":["alpha"],"to":"2030-12-31","totals":{"cache_creation_tokens":0,"cache_read_tokens":0,"input_tokens":0,"output_tokens":0,"partial":0,"tickets":0,"unknown":0,"usd":0,"wall_seconds":0,"without_wall":0},"unknown_tickets":[]}' \
+  "$(printf '%s' "$SUM" | jq -cS . 2>/dev/null)"
+assert_eq "sum: without a range every dated ticket counts and the bounds are null" '[3,null,null]' \
+  "$(cost_run sum "$SUM_ALPHA" | jq -c '[.totals.tickets, .from, .to]')"
+assert_eq "sum: the same root twice and a missing root are read once and skipped" '[3,["alpha"]]' \
+  "$(cost_run sum "$SUM_ALPHA" "$SUM_ALPHA/." "$COST_ROOT/nowhere" | jq -c '[.totals.tickets, .repos]')"
+assert_eq "sum: with no root it reads the current directory and names it by its main repo" '["alpha"]' \
+  "$(cd "$SUM_ALPHA" && "$COST_SH" sum 2>/dev/null | jq -c '.repos')"
+git -C "$COST_ROOT" init -q gamma 2>/dev/null
+git -C "$COST_ROOT/gamma" -c user.email=t@example.test -c user.name=t commit -q --allow-empty -m init 2>/dev/null
+git -C "$COST_ROOT/gamma" worktree add -q "$COST_ROOT/gamma-wt" -b wt 2>/dev/null
+SUM_TICKET "$COST_ROOT/gamma-wt" WT-1 "$(SUM_COST known 1 1 1 1 1 1 2026-03-10T00:00:00Z)"
+assert_eq "sum: a linked worktree reports its main repo name" '["gamma"]' "$(cost_run sum "$COST_ROOT/gamma-wt" | jq -c '.repos')"
+cost_sum_exit() { "$COST_SH" sum "$@" > /dev/null 2>&1; echo $?; }
+assert_eq "sum: bad flags and dates exit 2 (unknown flag, missing value, impossible, bad month, reversed range, not a date)" '2 2 2 2 2 2' \
+  "$(printf '%s %s %s %s %s %s' "$(cost_sum_exit --bogus)" "$(cost_sum_exit "$SUM_ALPHA" --from)" "$(cost_sum_exit --from 2026-02-30)" "$(cost_sum_exit --from 2026-13-01)" "$(cost_sum_exit --from 2026-05-01 --to 2026-04-01)" "$(cost_sum_exit --to nope)")"
+assert_eq "sum: it is a cost.sh subcommand, documented, and no new helper file holds the sums" '[true,true,0]' \
+  "$(printf '[%s,%s,%s]' "$("$COST_SH" 2>&1 | grep -q 'sum \[' && echo true || echo false)" "$(grep -qF 'cost.sh sum [' "${REPO_ROOT}/lib/state.md" && echo true || echo false)" "$(ls "${REPO_ROOT}"/lib/helpers | grep -ci 'sum')")"
 
 unset CLAUDE_CODE_SESSION_ID COST_STATUSLINE_CACHE_DIR COST_MULTI_INSTANCE_DIR COST_PROJECTS_DIR COST_RATES_FILE MV_LOG
 cd "$JIRA_PROJECT_DIR" || exit 1
