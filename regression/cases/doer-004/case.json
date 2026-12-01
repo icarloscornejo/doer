@@ -1,0 +1,19 @@
+{
+  "accepted_commit": "609d10c82158973ca6c8774b5016da0592e80672",
+  "base_commit": "e7aa52e83dfbf4ee399046bd283fe4f9e8dcb6d4",
+  "criteria": [
+    "Every deterministic step that used to live as bash or python prose inside a `SKILL.md` or stage file now lives as a versioned, tested helper under `lib/helpers/`.",
+    "The `.md` files keep every ounce of judgment prose",
+    "The `wk:protologs` commit guard now also denies deleted lines, symmetric with `wk:replay`'s guard."
+  ],
+  "id": "doer-004",
+  "repo": "doer",
+  "test_paths": [
+    "tests/helpers.sh",
+    "tests/hooks.sh",
+    "tests/lib/helper-contract.sh",
+    "tests/skills.sh"
+  ],
+  "ticket_text": "Every mechanical step across doer/bugfix/replay/protologs that was\npreviously LLM prose (re-derived and retyped on each run) now lives as\na versioned, tested script under lib/helpers/, invoked directly from\nthe skill .md files. The .md files keep all judgment prose (what to\nask, how to narrate, what the dev decides) and only delegate the\nmechanical part.\n\n- vocab-guard.sh: single implementation of Core Principle 10's\n  forbidden-label regex.\n- git-checks.sh: read-only git queries (base-branch candidates, diff\n  files, secret/AC-leak scanning, squash-gate, tag tracing, phantom\n  files, diff classification, temp-commit counts, PR templates).\n- git-ops.sh: history-rewriting operations (squash, scrub-history,\n  revert-temp with auto-abort on conflict, phantom restore), always\n  backed by a refs/<kind>-backup/... ref.\n- metadata.sh: write --require <stage>:<status>, check-required,\n  version-check, status, list.\n- jira.sh: detect-token-env, extract-keys, attachments.\n- lessons.sh: prune drops stale-MAJOR lesson files.\n- workspace-guard.sh: replaces the inline Workspace Guard block copied\n  into every entry point (acquire/acquire --no-lock/release).\n- stage-checks.sh: Stage 2 plan validation, Stage 3 pre-review gate.\n- har.py: Charles-to-HAR conversion, HAR list/head/digest/scan, and\n  byte-exact per-language literal splicing (Kotlin/Swift/TypeScript/\n  Python/Go).\n- ac-graph.py: Stage 1 integrity pass, merge/split/renumber (with\n  hash-based undo protection), correspondence table render, operating\n  on a new ac-draft.json scratch file.\n- hooks/protolog-restore.py: mirrors replay-restore.py; the protologs\n  commit guard now also denies deleted lines (restore-equality),\n  symmetric with replay, fixing a gap where business logic glued after\n  a log call on the same line could slip through undetected.\n\nAdded tests/lib/helper-contract.sh (verifies every helper subcommand\nis actually invoked and no raw pre-refactor pattern remains in skill\nprose); tests/helpers.sh grew from 4 to 232 assertions, tests/hooks.sh\nto 50. Version bump 7.9.0 -> 7.10.0 (MINOR: no metadata.json/bugfix.json\nschema change).",
+  "title": "refactor(7.10.0): move every deterministic wk step from prose to tested helper scripts"
+}

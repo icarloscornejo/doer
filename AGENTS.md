@@ -39,6 +39,7 @@ doer/
 |     |- stack-detect.sh                # proposes Rust/Swift/Xcode gate commands (detect), names a missing toolchain (missing)
 |     |- lesson-issue.py                # reports a general lesson as an issue on the Doer repo (prepare/send, stubbed gh in tests)
 |     |- har.py, ac-graph.py            # HAR/Charles helpers; Stage 1 AC-graph (validate/merge/split/render-table)
+|     |- regression.py                  # regression set: freeze cases from closed tickets, run them through Doer, report two runs (docs/regression.md, regression/cases/)
 |- hooks/                              # PreToolUse guards (see hooks/hooks.json)
 |  |- git-commit-no-verify-guard.sh
 |  |- protolog-temp-commit-integrity-guard.sh, protolog-revert-conflict-guard.sh

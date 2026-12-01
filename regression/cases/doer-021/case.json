@@ -1,0 +1,20 @@
+{
+  "accepted_commit": "bf32707030d31dfea86c902602f42d15f662bf01",
+  "base_commit": "56523f098d59c688793eac5d38b42658a01998ba",
+  "criteria": [
+    "Lessons about Doer itself open an issue on its GitHub repo (DOER-3).",
+    "Privacy gate.",
+    "No duplicates, by the marker line instead of a label.",
+    "Never blocks."
+  ],
+  "id": "doer-021",
+  "repo": "doer",
+  "test_paths": [
+    "tests/helpers.sh",
+    "tests/lib/helper-contract.sh",
+    "tests/lib/lesson-issue-tests.sh",
+    "tests/skills.sh"
+  ],
+  "ticket_text": "feat(7.21.0): Open a GitHub issue for lessons about the kit itself",
+  "title": "feat(7.21.0): Open a GitHub issue for lessons about the kit itself"
+}

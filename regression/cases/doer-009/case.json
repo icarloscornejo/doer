@@ -1,0 +1,15 @@
+{
+  "accepted_commit": "627ff62190460eb29107baab8c3474a29a2efbb2",
+  "base_commit": "127167d44995115cbea90f6efdea8114370d2447",
+  "criteria": [
+    "The Workspace Guard now works inside a git worktree."
+  ],
+  "id": "doer-009",
+  "repo": "doer",
+  "test_paths": [
+    "tests/helpers.sh",
+    "tests/lib/helper-contract.sh"
+  ],
+  "ticket_text": "fix(7.13.1): Make the Workspace Guard work inside a git worktree",
+  "title": "fix(7.13.1): Make the Workspace Guard work inside a git worktree"
+}

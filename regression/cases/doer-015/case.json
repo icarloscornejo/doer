@@ -1,0 +1,14 @@
+{
+  "accepted_commit": "5c2e9bac8fbd426178a6de31124ec9726b0c525e",
+  "base_commit": "453e4921f34ba04fddd4120cc65ec1d64632c195",
+  "criteria": [
+    "feat(7.16.0): Split inherited context from own cost per stage in the cost record"
+  ],
+  "id": "doer-015",
+  "repo": "doer",
+  "test_paths": [
+    "tests/lib/cost-tests.sh"
+  ],
+  "ticket_text": "feat(7.16.0): Split inherited context from own cost per stage in the cost record",
+  "title": "feat(7.16.0): Split inherited context from own cost per stage in the cost record"
+}

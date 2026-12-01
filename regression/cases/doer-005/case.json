@@ -1,0 +1,14 @@
+{
+  "accepted_commit": "0905396636eae967322f43e4351b0776637a858c",
+  "base_commit": "609d10c82158973ca6c8774b5016da0592e80672",
+  "criteria": [
+    "`git-ops.sh squash` now strips any `Co-Authored-By` trailer from the commit message and verifies none survives, instead of committing whatever the model drafted verbatim."
+  ],
+  "id": "doer-005",
+  "repo": "doer",
+  "test_paths": [
+    "tests/helpers.sh"
+  ],
+  "ticket_text": "git-ops.sh squash now strips any Co-Authored-By trailer from the drafted\ncommit message (matching whitespace before the colon too), validates the\nmessage is non-empty after stripping before touching HEAD, amends a\nsingle pre-existing commit that already carries the trailer with its own\nbackup ref, and re-checks the final commit's message to catch a\nrepo-side prepare-commit-msg hook re-injecting it. A base commit with\nzero commits ahead is left untouched either way.\n\nBoth wk:doer and wk:bugfix route their final squash through this one\nscript, so the fix travels with the plugin instead of depending on\nper-machine config.",
+  "title": "fix(7.10.1): squash strips and verifies no Co-Authored-By trailer"
+}

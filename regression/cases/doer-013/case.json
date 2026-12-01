@@ -1,0 +1,16 @@
+{
+  "accepted_commit": "3820016ce993b5706bec89360eaaced9995d94cf",
+  "base_commit": "beb30244dd4f55fcdefd36471ddc135d038be980",
+  "criteria": [
+    "USD per stage in the ticket cost record.",
+    "`unassigned_usd`.",
+    "No new failure modes."
+  ],
+  "id": "doer-013",
+  "repo": "doer",
+  "test_paths": [
+    "tests/lib/cost-tests.sh"
+  ],
+  "ticket_text": "feat(7.14.0): Add USD per stage and unassigned USD to the ticket cost record",
+  "title": "feat(7.14.0): Add USD per stage and unassigned USD to the ticket cost record"
+}

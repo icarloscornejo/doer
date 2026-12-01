@@ -1,0 +1,15 @@
+{
+  "accepted_commit": "cb83e43bde90c9f8c772b91a0faab9238490669b",
+  "base_commit": "70a4a8aaedbb58b44967db55dc112f98af563fe2",
+  "criteria": [
+    "`cost.sh summary <ID> [--file F]` prints a short text of the stored cost record."
+  ],
+  "id": "doer-016",
+  "repo": "doer",
+  "test_paths": [
+    "tests/lib/cost-tests.sh",
+    "tests/lib/helper-contract.sh"
+  ],
+  "ticket_text": "feat(7.16.1): Add the cost.sh summary subcommand and bump to 7.16.1",
+  "title": "feat(7.16.1): Add the cost.sh summary subcommand and bump to 7.16.1"
+}

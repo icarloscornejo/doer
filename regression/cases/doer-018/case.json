@@ -1,0 +1,14 @@
+{
+  "accepted_commit": "dd4d7723266146046ae52dba076cb204d859626e",
+  "base_commit": "77296de367d4c966f576a89993efaef2599b4b2f",
+  "criteria": [
+    "`bounded.sh run` reads ANSI-colored suite output correctly (DOER-14)."
+  ],
+  "id": "doer-018",
+  "repo": "doer",
+  "test_paths": [
+    "tests/lib/bounded-tests.sh"
+  ],
+  "ticket_text": "feat(7.17.1): Strip ANSI escapes in bounded.sh run before parsing and bump to 7.17.1",
+  "title": "feat(7.17.1): Strip ANSI escapes in bounded.sh run before parsing and bump to 7.17.1"
+}

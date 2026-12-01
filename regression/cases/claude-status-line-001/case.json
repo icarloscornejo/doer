@@ -1,0 +1,14 @@
+{
+  "accepted_commit": "1dc1f4b69db4936d1c714a506788466be54a3aa7",
+  "base_commit": "c3c25421cd432927b669ee103dfe1471a7271cde",
+  "criteria": [
+    "fix: measure context usage against the compaction cap"
+  ],
+  "id": "claude-status-line-001",
+  "repo": "Claude-Status-Line",
+  "test_paths": [
+    "tests/run.sh"
+  ],
+  "ticket_text": "fix: measure context usage against the compaction cap",
+  "title": "fix: measure context usage against the compaction cap"
+}

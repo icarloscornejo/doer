@@ -1,0 +1,14 @@
+{
+  "accepted_commit": "c02216dab4c13117b5e2c9566454a5531741ae41",
+  "base_commit": "3820016ce993b5706bec89360eaaced9995d94cf",
+  "criteria": [
+    "Compaction cost no longer overestimates long sessions."
+  ],
+  "id": "doer-014",
+  "repo": "doer",
+  "test_paths": [
+    "tests/lib/cost-tests.sh"
+  ],
+  "ticket_text": "fix(7.14.1): Price compaction by the cache tier of the previous request",
+  "title": "fix(7.14.1): Price compaction by the cache tier of the previous request"
+}

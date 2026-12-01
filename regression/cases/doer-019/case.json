@@ -1,0 +1,16 @@
+{
+  "accepted_commit": "a20f089c9b7b1f410352b055a2c5fe1092c3ba2d",
+  "base_commit": "be680ec649cf907aff3b9cef2003127a0aed467a",
+  "criteria": [
+    "`cost.sh floor <session.jsonl>` measures how much context a session re-sends on every call (DOER-16)."
+  ],
+  "id": "doer-019",
+  "repo": "doer",
+  "test_paths": [
+    "tests/lib/cost-tests.sh",
+    "tests/lib/helper-contract.sh",
+    "tests/skills.sh"
+  ],
+  "ticket_text": "feat(7.19.0): Add cost.sh floor to measure the context floor of a session",
+  "title": "feat(7.19.0): Add cost.sh floor to measure the context floor of a session"
+}

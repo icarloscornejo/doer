@@ -1,0 +1,17 @@
+{
+  "accepted_commit": "127167d44995115cbea90f6efdea8114370d2447",
+  "base_commit": "bdf52fd4a1b87f9db283941c472eaeb59b6b51e9",
+  "criteria": [
+    "Cost per ticket, recorded automatically."
+  ],
+  "id": "doer-008",
+  "repo": "doer",
+  "test_paths": [
+    "tests/helpers.sh",
+    "tests/lib/cost-tests.sh",
+    "tests/lib/helper-contract.sh",
+    "tests/skills.sh"
+  ],
+  "ticket_text": "feat(7.13.0): Record cost per ticket from the sessions that worked it",
+  "title": "feat(7.13.0): Record cost per ticket from the sessions that worked it"
+}

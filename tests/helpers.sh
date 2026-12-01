@@ -458,6 +458,10 @@ done
 # shellcheck source=lib/stack-detect-tests.sh
 . "${REPO_ROOT}/tests/lib/stack-detect-tests.sh"
 
+# --- DOER-7 regression set of past tickets (own file, same sourcing model) ---
+# shellcheck source=lib/regression-tests.sh
+. "${REPO_ROOT}/tests/lib/regression-tests.sh"
+
 # --- lessons.sh prune ---
 LESSONS_TEST_DIR="$TMPDIR_TEST/lessons"
 mkdir -p "$LESSONS_TEST_DIR"

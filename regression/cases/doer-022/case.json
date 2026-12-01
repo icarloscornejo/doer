@@ -1,0 +1,16 @@
+{
+  "accepted_commit": "868e47cb212253d240a4ad1b4af0682f9bad0c18",
+  "base_commit": "bf32707030d31dfea86c902602f42d15f662bf01",
+  "criteria": [
+    "The lesson issue privacy gate refuses more (DOER-4).",
+    "A hand-written issue cannot capture reports by copying the marker (DOER-4)."
+  ],
+  "id": "doer-022",
+  "repo": "doer",
+  "test_paths": [
+    "tests/lib/lesson-issue-tests.sh",
+    "tests/skills.sh"
+  ],
+  "ticket_text": "feat(7.22.0): Close the gaps in the lesson issue gate and dedupe",
+  "title": "feat(7.22.0): Close the gaps in the lesson issue gate and dedupe"
+}

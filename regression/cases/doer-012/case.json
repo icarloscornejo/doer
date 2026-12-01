@@ -1,0 +1,16 @@
+{
+  "accepted_commit": "beb30244dd4f55fcdefd36471ddc135d038be980",
+  "base_commit": "8c6278df2ad256689c64352ffe9abdb632040a99",
+  "criteria": [
+    "`git-ops.sh` fails closed.",
+    "The squash gate can run on a repo that documents the markers."
+  ],
+  "id": "doer-012",
+  "repo": "doer",
+  "test_paths": [
+    "tests/helpers.sh",
+    "tests/lib/helper-contract.sh"
+  ],
+  "ticket_text": "fix(7.13.4): Make git-ops commands fail closed and let the squash gate skip declared marker paths",
+  "title": "fix(7.13.4): Make git-ops commands fail closed and let the squash gate skip declared marker paths"
+}

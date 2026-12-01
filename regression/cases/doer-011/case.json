@@ -1,0 +1,18 @@
+{
+  "accepted_commit": "8c6278df2ad256689c64352ffe9abdb632040a99",
+  "base_commit": "f90d9069ffc65998b0babeee9b9e8a6e30c733dc",
+  "criteria": [
+    "The cost of a ticket no longer depends on other tools.",
+    "Messages count once.",
+    "`partial` instead of a wrong or missing number.",
+    "Compaction is included, as an estimate.",
+    "The compaction part is an estimate and can be off in long sessions."
+  ],
+  "id": "doer-011",
+  "repo": "doer",
+  "test_paths": [
+    "tests/lib/cost-tests.sh"
+  ],
+  "ticket_text": "fix(7.13.3): Price ticket cost from session transcripts with a shipped rate table",
+  "title": "fix(7.13.3): Price ticket cost from session transcripts with a shipped rate table"
+}

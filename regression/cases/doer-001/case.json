@@ -1,0 +1,21 @@
+{
+  "accepted_commit": "7bbcc992b2ac26dfa005bc1f1f5588b83ecc49d6",
+  "base_commit": "6abbab8dfcd51ac9c581f83d58cfd593307be349",
+  "criteria": [
+    "`/wk:bugfix`",
+    "`/wk:protologs`",
+    "`lib/helpers/jira.sh`",
+    "`/wk:setup`, `/wk:locale`, `/wk:jira`",
+    "`lib/state.md`",
+    "Pipeline collapsed 9 \u2192 5 stages:",
+    "Direct/BDD strategy ritual replaced",
+    "Per-ticket lock"
+  ],
+  "id": "doer-001",
+  "repo": "doer",
+  "test_paths": [
+    "tests/helpers.sh"
+  ],
+  "ticket_text": "Doer 6.x had grown to ~58,000 words of protocol across 9 stages\n(heartbeat, locks, inbox, cost tracking, migration machinery) and its\nmaintenance cost outgrew its value. 7.0.0 rebuilds the kit around what\nactually earned its keep and absorbs the two standalone skills that\noutperformed it in daily use.\n\n- Pipeline collapsed 9 -> 5 stages: AC+Intake, Plan (native plan mode),\n  Build (tests+code+review loop), Verify (delegates to protologs),\n  Wrapup. ~58,000 -> ~12,000 words of protocol. BDD-style throughout:\n  ACs captured as Given/When/Then, tests derived from those scenarios,\n  unless the change is trivial/cosmetic.\n- /wk:bugfix absorbed and generalized: Jira bug triage, opportunistic\n  digest of whatever evidence a ticket ships (network captures like\n  Charles/HAR, screenshots; a ticket with none just moves on),\n  plan-mode investigation, app_bug/not_app_bug verdict, fix-or-spike,\n  on-device verification.\n- /wk:protologs absorbed: temporary PROTOLOG debug logs over the\n  vertical slice of a diff, saturation-density checklist, compile\n  verification, trace-free cleanup.\n- Jira is full-token, no MCP: base URL and token env var name are\n  per-project (./.doer/config.json, git-excluded); the token itself is\n  never persisted, only the env var name that holds it (default\n  JIRA_PAT, overridable).\n- Config lives in three top-level skills, not buried under doer:\n  /wk:setup (guided, with an auto-detect fallback for the token env\n  var name), /wk:locale <code>, /wk:jira <url>.\n- Per-ticket lock reduced to ~10 lines of inline bash in the Workspace\n  Guard. metadata.json schema redesigned lean.\n- Removed: satellite skills (load, advise, review, publish), cost\n  tracking, migration machinery, heartbeat/Transition Sync, inter-stage\n  inbox, opt-in flags, locale auto-detection heuristic.\n\nMigration from 6.x: completed tickets need nothing. In-flight 6.x\ntickets cannot resume under 7.0.0; finish by hand or recreate. Global\nlessons carry over unchanged.",
+  "title": "feat(7.0.0): the great slimming"
+}

@@ -1,0 +1,18 @@
+{
+  "accepted_commit": "77296de367d4c966f576a89993efaef2599b4b2f",
+  "base_commit": "cb83e43bde90c9f8c772b91a0faab9238490669b",
+  "criteria": [
+    "`bounded.sh run [--timeout SECONDS] -- <command...>` runs the repo suite and prints a bounded, redacted summary (DOER-13).",
+    "`02-plan.md` carries the qualification rule and the inventory"
+  ],
+  "id": "doer-017",
+  "repo": "doer",
+  "test_paths": [
+    "tests/helpers.sh",
+    "tests/lib/bounded-tests.sh",
+    "tests/lib/helper-contract.sh",
+    "tests/skills.sh"
+  ],
+  "ticket_text": "feat(7.17.0): Add bounded.sh run for the orchestrator's suite runs and bump to 7.17.0",
+  "title": "feat(7.17.0): Add bounded.sh run for the orchestrator's suite runs and bump to 7.17.0"
+}

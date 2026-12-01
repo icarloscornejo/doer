@@ -1,0 +1,15 @@
+{
+  "accepted_commit": "be3c305ade2e76239841d4050f31e92ee5a253b7",
+  "base_commit": "4d8867a14e7b0a84a0bf5e63a2e6cdf78fbd2f3d",
+  "criteria": [
+    "`metadata.json` / `bugfix.json` writes could get OS/EDR-locked.",
+    "`wk:protologs` entry point restored."
+  ],
+  "id": "doer-002",
+  "repo": "doer",
+  "test_paths": [
+    "tests/helpers.sh"
+  ],
+  "ticket_text": "Two consecutive Edit calls persisting a stage transition into\nmetadata.json (hidden .doer/ dir, rapid rewrite of the same inode)\nmatched a corporate EDR ransomware heuristic in the field and got the\nfile locked at the kernel level, mid-transition. Added\nlib/helpers/metadata.sh (atomic tmp+mv writes, one jq transform per\ncall, shared with bugfix.json via --file) and rewrote every stage's\nFinalize/Persist instruction to batch its fields into a single write\ninstead of several. lib/state.md documents the write discipline and\nthe recovery protocol if a lock still happens.",
+  "title": "fix(7.2.0): atomic metadata.sh helper prevents OS/EDR file lock"
+}

@@ -1,0 +1,18 @@
+{
+  "accepted_commit": "bdf52fd4a1b87f9db283941c472eaeb59b6b51e9",
+  "base_commit": "224d8e85e1a127f1f44953aacb486acf3cbe77e1",
+  "criteria": [
+    "`git-checks.sh weakened-tests <base>` and a matching `pre-review` check.",
+    "Justified removals.",
+    "Stage 3 routes `weakened-tests` BLOCKERs fixer first, dev second, and requires a clean `pre-review` on the final HEAD before `3:complete`."
+  ],
+  "id": "doer-007",
+  "repo": "doer",
+  "test_paths": [
+    "tests/helpers.sh",
+    "tests/lib/helper-contract.sh",
+    "tests/skills.sh"
+  ],
+  "ticket_text": "feat(7.12.0): Block weakened tests deterministically in pre-review",
+  "title": "feat(7.12.0): Block weakened tests deterministically in pre-review"
+}

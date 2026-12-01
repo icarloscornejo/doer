@@ -2,6 +2,24 @@
 
 All notable changes to the Doer Work Kit. Follows SemVer. History for 1.x through 6.9.0 is archived at [`docs/CHANGELOG-archive-6x.md`](./docs/CHANGELOG-archive-6x.md).
 
+## 7.26.0
+
+### Added
+
+- **A regression set of past tickets (DOER-7).** `lib/helpers/regression.py` has three subcommands. `freeze` turns closed tickets from repos whose content may be public into cases under `regression/cases/` (base commit, accepted commit, ticket text, criteria, the paths of the accepted tests; the tests themselves are never stored). `run` replays one case or the whole set through the current Doer and scores each on the accepted change's tests, recording status, cost and time. `report` compares two runs side by side, with REGRESSED, FIXED and UNSCORED verdicts, totals, and warnings when the corpus or the scorer differ. `docs/regression.md` documents the three, the command template, and the procedure for removing harness pieces with each new model: remove one at a time and keep a removal only if the mean score over 3 runs does not drop.
+- **The agent cannot see the answer.** A case runs in a fresh one-commit repository (no later history, no remote) and a per-case plugin copy without tests, case files or docs, with a scrubbed environment and no token. Scoring happens on a copy where `tests/`, `CHANGELOG.md` and `lib/state.md` are replaced with the accepted commit's, so the agent's own tests and the documentation wording cannot decide the result. `freeze` refuses a case that is vacuous (the accepted test passes on the base), a base run that cannot start, text with a foreign ticket key, a criterion label, a squash-gate marker or a word from the private `deny.txt`.
+- **Honest outcomes.** A crash, a timeout, a headless run that never completes Stage 3, a plugin copy that was not the one loaded, or a changed file identical to a plugin file is `error` or `copied` and is never scored as a failing behavior.
+- **The frozen set.** 23 cases from two public repos (22 from this one, 1 from Claude-Status-Line), after the checks above refused the rest: commits whose accepted suite does not pass on this machine, commits whose tests do not fail on the base, and text with a private key.
+
+### Changed
+
+- **Deviation from the ticket, recorded as in 7.21.0:** the criterion says isolated worktrees. The runner builds a separate one-commit repository per case instead, because a worktree shares the object database and the accepted commit would stay reachable with `git log --all`.
+
+### Known limits
+
+- Confining the agent process is the operator's job through the required `--agent-cmd` (no default launches a real agent); the doc gives a template and a sandbox example. The agent still runs as the user, scoring runs agent-written code outside that wrapper, and for a Doer case the current plugin may already hold the final state of an old change (an exact copy is caught, a reworded one is not).
+- The set is small and mostly Doer cases (the other public repos either track no tests or need an installed dependency tree), runs are not deterministic, and the headless flow of Doer needs one real calibration run before a baseline.
+
 ## 7.25.0
 
 ### Added

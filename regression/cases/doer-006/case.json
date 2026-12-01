@@ -1,0 +1,16 @@
+{
+  "accepted_commit": "224d8e85e1a127f1f44953aacb486acf3cbe77e1",
+  "base_commit": "0905396636eae967322f43e4351b0776637a858c",
+  "criteria": [
+    "Stage 4 now persists its verification evidence.",
+    "`metadata.sh write --require 4:complete` and `check-required 4 complete` enforce it.",
+    "Stage 4 gates NOT_EXERCISED on any path to Finalize"
+  ],
+  "id": "doer-006",
+  "repo": "doer",
+  "test_paths": [
+    "tests/helpers.sh"
+  ],
+  "ticket_text": "feat(7.11.0): Persist Stage 4 evidence and gate unexercised criteria",
+  "title": "feat(7.11.0): Persist Stage 4 evidence and gate unexercised criteria"
+}

@@ -1,0 +1,14 @@
+{
+  "accepted_commit": "6875fc03dea7222b6768240dc7a09594e718cf17",
+  "base_commit": "be3c305ade2e76239841d4050f31e92ee5a253b7",
+  "criteria": [
+    "fix(7.2.0): metadata.sh unbound variable under bash 3.2"
+  ],
+  "id": "doer-003",
+  "repo": "doer",
+  "test_paths": [
+    "tests/helpers.sh"
+  ],
+  "ticket_text": "set -- \"\\${ARGS[@]}\" throws \"unbound variable\" under set -u on bash 3.2\n(macOS's system /bin/bash) when ARGS is empty, which init/read/path all\nhit since they take no jq-args -- write happened to dodge it because its\nARGS is never empty. Switched to the array-safe expansion idiom\n\"\\${ARGS[@]+\"\\${ARGS[@]}\"}\". Added a regression test that runs the\naffected commands under /bin/bash explicitly, since the rest of the\nsuite runs under \\$PATH's (usually newer) bash and never hits this.",
+  "title": "fix(7.2.0): metadata.sh unbound variable under bash 3.2"
+}

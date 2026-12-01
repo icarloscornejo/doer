@@ -1,0 +1,19 @@
+{
+  "accepted_commit": "f90d9069ffc65998b0babeee9b9e8a6e30c733dc",
+  "base_commit": "627ff62190460eb29107baab8c3474a29a2efbb2",
+  "criteria": [
+    "`git-checks.sh squash-gate` no longer fails on a marker the branch did not add.",
+    "A failed gate stops the flow.",
+    "Git checks fail closed.",
+    "`doer-history` and `scrub-history` listed `.doer` commits from the whole history."
+  ],
+  "id": "doer-010",
+  "repo": "doer",
+  "test_paths": [
+    "tests/helpers.sh",
+    "tests/lib/helper-contract.sh",
+    "tests/skills.sh"
+  ],
+  "ticket_text": "fix(7.13.2): Make the squash gate read only added lines and every git check fail closed",
+  "title": "fix(7.13.2): Make the squash gate read only added lines and every git check fail closed"
+}
