@@ -135,6 +135,7 @@ budget_run() {
                  (if $usd == null or ($known | not) then "usd" else empty end),
                  (if $minutes == null then "minutes" else empty end)]}')"
   printf '%s\n' "$result"
+  [ -z "${MI_SESSION_DATA:-}" ] || printf '%s' "$result" | "$HERE/mi-snapshot.py" cost "$TICKET_ID" >/dev/null 2>&1 || true
   [ "$(printf '%s' "$result" | jq '.hit | length')" -eq 0 ]
 }
 
@@ -154,6 +155,9 @@ streak_run() {
     shift 2
   done
   need_ticket || return 2
+  # Every gate run ends here, so this is where MI learns of it, before a third failure returns.
+  [ -z "${MI_SESSION_DATA:-}" ] \
+    || "$HERE/mi-snapshot.py" gate "$TICKET_ID" "$gate" --failed "$failed" --missing "$missing" >/dev/null 2>&1 || true
   counts="$(jq -c --arg gate "$gate" --arg f "$failed" --arg m "$missing" '
     ($f | if . == "" then [] else split(",") end) as $failed
     | ($m | if . == "" then [] else split(",") end) as $missing

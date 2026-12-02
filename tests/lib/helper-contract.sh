@@ -61,6 +61,7 @@ bounded.sh:run
 stack-detect.sh:detect missing
 jira.sh:detect-token-env extract-keys attachments
 lessons.sh:prune find
+mi-snapshot.py:write question gate cost
 lesson-issue.py:prepare send
 har.py:convert list head digest scan splice
 ac-graph.py:validate merge split render-table

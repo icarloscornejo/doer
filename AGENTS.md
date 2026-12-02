@@ -37,6 +37,7 @@ doer/
 |     |- preferences.sh, jira.sh, metadata.sh, entrypoints.sh, session.sh
 |     |- vocab-guard.sh, git-checks.sh, git-ops.sh, workspace-guard.sh, stage-checks.sh, lessons.sh, bounded.sh
 |     |- stack-detect.sh                # proposes Rust/Swift/Xcode gate commands (detect), names a missing toolchain (missing)
+|     |- mi-snapshot.py                 # inside MI (MI_SESSION_DATA): writes the session data snapshot (stages, question, cost, events, tabs)
 |     |- lesson-issue.py                # reports a general lesson as an issue on the Doer repo (prepare/send, stubbed gh in tests)
 |     |- dream.py                       # nightly dream, runner half: reads the day, calls claude -p without tools, hands a night to dream_state.py
 |     |- dream_state.py                 # nightly dream, state half: merges a night and publishes branch dream/<date> (precheck/apply)

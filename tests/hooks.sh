@@ -22,6 +22,7 @@
 # foreground and nothing further is $PPID-sensitive).
 
 set -u
+unset MI_SESSION_DATA
 
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 PROTOLOG_INTEGRITY="${REPO_ROOT}/hooks/protolog-temp-commit-integrity-guard.sh"

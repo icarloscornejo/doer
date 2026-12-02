@@ -12,7 +12,7 @@ description: >-
   branch that merges straight to its base branch: no PR description, and the closing line
   says merge and push. For bug triage from a Jira ticket use /wk:bugfix instead.
   For locale or Jira config use /wk:setup, /wk:locale, or /wk:jira instead.
-version: 7.28.0
+version: 7.29.0
 user-invocable: true
 allowed-tools: [Read, Write, Edit, Grep, Glob, Bash, AskUserQuestion, Agent, Skill, EnterPlanMode, ExitPlanMode]
 ---
@@ -60,6 +60,8 @@ Every `/doer ...` invocation, in order:
      - Exists → read `_resume.md` and ONLY that file. Do NOT re-ask intake questions. A `--no-pr` typed here is ignored with a one-line narration: the mode is fixed when the ticket is created and lives in `metadata.no_pr`.
      - Missing → read `01-ac.md` and ONLY that file (intake lives there); hold whether `--no-pr` was given for its Step 3.
 3. **Workspace Guard + lock** (ticket-scoped commands only, not `list`/`status`): run `"${CLAUDE_PLUGIN_ROOT}/lib/helpers/workspace-guard.sh" acquire "<TICKET-ID>" doer` (contract: `lib/workspace-guard.md`) before touching metadata.
+
+**Inside MI.** When `MI_SESSION_DATA` is set, publish each question before asking it (`lib/narration.md`, "Questions inside MI").
 
 **Version stamp.** New tickets record `skill_version` from this frontmatter. On resume, `"${CLAUDE_PLUGIN_ROOT}/lib/helpers/metadata.sh" version-check "<TICKET-ID>" "<this frontmatter's version>"` compares the ticket's MAJOR against the current MAJOR; on `incompatible <old> vs <current>` (exit 1), stop and narrate: the ticket was created with an incompatible schema; finish it by hand or recreate it. No auto-migration machinery exists; if a future 7.x change ever needs one, it will be written then.
 

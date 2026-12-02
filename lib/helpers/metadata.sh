@@ -235,6 +235,12 @@ current_cost_sample() {
 
 CMD="$1"; shift
 
+# Inside MI the session data file follows every state write; it can never fail the write.
+mi_snapshot() {
+  [ -z "${MI_SESSION_DATA:-}" ] || [ "$FILE_NAME" != "metadata.json" ] \
+    || "$(dirname "$0")/mi-snapshot.py" write "$TICKET_ID" --answered >/dev/null 2>&1 || true
+}
+
 # --- Commands that do NOT take <TICKET-ID> first ---
 case "$CMD" in
   cost-merge-def)
@@ -355,6 +361,7 @@ case "$CMD" in
       printf '%s' "$CONTENT" | jq . > "$TMP"
     fi
     mv "$TMP" "$TARGET"
+    mi_snapshot
     ;;
 
   write)
@@ -414,6 +421,7 @@ ${FILTER}
       } >&2
       exit 2
     fi
+    mi_snapshot
     ;;
 
   version-check)

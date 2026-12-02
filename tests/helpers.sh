@@ -10,6 +10,7 @@
 # exits non-zero on any failure.
 
 set -u
+unset MI_SESSION_DATA # run inside MI, the fixtures must not overwrite the real board
 
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 PREFS_SH="${REPO_ROOT}/lib/helpers/preferences.sh"
@@ -584,6 +585,9 @@ new_scratch_repo() { # new_scratch_repo <dir> <default-branch>: init + one base 
 # --- DOER-8b nightly dream, runner half: dream.py (own file; sourced here because it needs new_scratch_repo) ---
 # shellcheck source=lib/dream-tests.sh
 . "${REPO_ROOT}/tests/lib/dream-tests.sh"
+
+# shellcheck source=lib/mi-snapshot-tests.sh
+. "${REPO_ROOT}/tests/lib/mi-snapshot-tests.sh"
 
 new_scratch_repo "$GC_DIR" main
 cd "$GC_DIR" || exit 1

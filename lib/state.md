@@ -25,6 +25,7 @@ ${CLAUDE_CONFIG_DIR:-$HOME/.claude}/wk/
     ├── ac-draft.json                  # Stage 1 scratch (skills/doer/stages/01-ac.md), deleted at Step 6
     ├── lesson-issue-<slug>.json       # prepared issue for a general lesson (05-wrapup.md step 2), deleted after the step 2 write
     ├── lesson-issue-<slug>.json.result # outcome of the send: `attempting` or the final line; kept, it is the resume guard
+    ├── mi-state.json                  # only inside MI (MI_SESSION_DATA set): the open question, gate runs and last budget figures behind the snapshot of lib/helpers/mi-snapshot.py; the question is stored as asked, in the chat language, the one exception to English state
     └── lock.json                      # per-ticket lock (workspace-guard.md)
 
 ~/Downloads/{TICKET-ID}/               # bugfix only: heavy artifacts

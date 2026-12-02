@@ -2,6 +2,16 @@
 
 All notable changes to the Doer Work Kit. Follows SemVer. History for 1.x through 6.9.0 is archived at [`docs/CHANGELOG-archive-6x.md`](./docs/CHANGELOG-archive-6x.md).
 
+## 7.29.0
+
+### Added
+
+- **MI session data (DOER-10).** Inside MI 2.0 (`MI_SESSION_DATA` set), `lib/helpers/mi-snapshot.py` writes the whole snapshot of a `/wk:doer` ticket (stages, open question with its answers, cost and budget in USD, recent events, tabs Plan, Crosscheck and Gates) with a temp file and a rename, after every state write, gate run and budget check, and when a question is published. Crosscheck shows the Stage 3 review rounds. Without the variable nothing changes, and a failed snapshot never fails a command.
+
+### Known limits
+
+- Questions asked inside plan mode and the ones `wk:protologs` asks in Stage 4 are not published. Cost is as fresh as the last budget check. `/wk:bugfix` tickets are not covered.
+
 ## 7.28.0
 
 ### Added

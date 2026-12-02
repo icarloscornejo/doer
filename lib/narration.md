@@ -38,6 +38,18 @@ After a turn DID end, interpret the next user message as: a halt signal → stop
 
 `AskUserQuestion` rules: the tool auto-appends a free-text "Other" (never hand-author one); 4 real options max; mark the recommended choice `(Recommended)`.
 
+## Questions inside MI (`/wk:doer` only)
+
+When the `MI_SESSION_DATA` variable is set (skip this section otherwise), publish every question before asking it: any `AskUserQuestion`, any turn-ending plain-chat question, and `EnterPlanMode` (text: approve the plan in the terminal, no options). Publish after the turn's last state write, because every state write removes the question:
+
+```bash
+"${CLAUDE_PLUGIN_ROOT}/lib/helpers/mi-snapshot.py" question "<TICKET-ID>" <<'WK_QUESTION'
+{"text": "<the exact question>", "options": [{"label": "Option 1", "text": "1"}]}
+WK_QUESTION
+```
+
+Each option's `text` is the literal reply you accept in plain chat, which is not always its label. Omit `options` for a free-text question. The first action on the reply is `"${CLAUDE_PLUGIN_ROOT}/lib/helpers/mi-snapshot.py" write "<TICKET-ID>" --answered`. Stages, gates, cost and review rounds reach MI on their own.
+
 ## Locale
 
 Resolve via `"${CLAUDE_PLUGIN_ROOT}/lib/helpers/preferences.sh" get-locale` as the first action of every invocation (falls back to `en`). Switch anytime with `/wk:locale <code>`.
