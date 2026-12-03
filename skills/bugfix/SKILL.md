@@ -12,7 +12,7 @@ description: >-
   the app's fault (API / CMS / backend / data / env) produces a mini-spike ready
   to post to Jira. Pass --no-pr at start for a branch that merges straight to
   its base branch (no PR description, merge-and-push closing line). Use /wk:doer for planned feature/refactor tickets instead.
-version: 7.29.0
+version: 7.30.0
 user-invocable: true
 allowed-tools: [Read, Write, Edit, Grep, Glob, Bash, AskUserQuestion, WebFetch, EnterPlanMode, ExitPlanMode, Skill, Agent]
 ---
@@ -33,7 +33,7 @@ A deterministic pipeline: **Jira ticket → ordered context → investigation (p
 ├── ticket.md                   # raw description + comments (read on demand only)
 └── lock.json
 
-~/Downloads/<KEY>/              # heavy artifacts, easy to inspect manually
+~/Downloads/doer/<KEY>/         # heavy artifacts, easy to inspect manually
 ├── charles/                    # <name>.chls + <name>.har
 ├── screenshots/                # <name>.png
 └── spike.md                    # only when verdict = not_app_bug
@@ -49,7 +49,7 @@ A deterministic pipeline: **Jira ticket → ordered context → investigation (p
   "status": "in_progress",
   "current_stage": 0,
   "verdict": null,
-  "artifacts_dir": "/Users/<user>/Downloads/PDE-2779",
+  "artifacts_dir": "/Users/<user>/Downloads/doer/PDE-2779",
   "signals": {
     "repro": ["1- ...", "2- ..."],
     "expected": "...", "actual": "...", "env": "qa4",
@@ -82,9 +82,9 @@ A deterministic pipeline: **Jira ticket → ordered context → investigation (p
 
 1. Parse the ticket **KEY** from the argument (full URL or bare key; regex `[A-Z]+-\d+`). Strip an optional `--no-pr` first (it is not part of the key) and hold whether it was given.
 2. If `./.doer/tickets/<KEY>/bugfix.json` exists → **resume**: a `--no-pr` typed here is ignored with a one-line narration (the mode is fixed at creation and lives in `no_pr`; a file without the field is the PR flow). Read it, announce `current_stage`, jump to the next incomplete stage. Never redo work flagged `done`. First register this session for cost: `"${CLAUDE_PLUGIN_ROOT}/lib/helpers/cost.sh" enter "<KEY>" --file bugfix.json` (writes only when the session is not yet in `cost_sessions`).
-3. Otherwise run `"${CLAUDE_PLUGIN_ROOT}/lib/helpers/workspace-guard.sh" acquire "<KEY>" bugfix` (contract: `lib/workspace-guard.md`), then create the folders and the initial `bugfix.json` (`status=in_progress`, `current_stage=0`, all stages pending, `artifacts_dir` set, `no_pr` true only when `--no-pr` was given, else false). `cost.sh enter` runs before `init` and leaves `cost-entry.json` for it; `--track-cost` adds `cost_sessions` with the current session:
+3. Otherwise run `"${CLAUDE_PLUGIN_ROOT}/lib/helpers/workspace-guard.sh" acquire "<KEY>" bugfix` (contract: `lib/workspace-guard.md`), then create the folders and the initial `bugfix.json` (`status=in_progress`, `current_stage=0`, all stages pending, `artifacts_dir` set to the expanded absolute path, `/Users/<user>/Downloads/doer/<KEY>`, never a literal `$HOME`; `no_pr` true only when `--no-pr` was given, else false). `cost.sh enter` runs before `init` and leaves `cost-entry.json` for it; `--track-cost` adds `cost_sessions` with the current session:
    ```bash
-   mkdir -p "$HOME/Downloads/<KEY>/charles" "$HOME/Downloads/<KEY>/screenshots" ".doer/tickets/<KEY>"
+   mkdir -p "$HOME/Downloads/doer/<KEY>/charles" "$HOME/Downloads/doer/<KEY>/screenshots" ".doer/tickets/<KEY>"
    "${CLAUDE_PLUGIN_ROOT}/lib/helpers/cost.sh" enter "<KEY>"
    echo '<full JSON document>' | "${CLAUDE_PLUGIN_ROOT}/lib/helpers/metadata.sh" init "<KEY>" --file bugfix.json --track-cost
    ```
@@ -105,7 +105,7 @@ Skip with a note if `attachments[]` has no `.chls` and no screenshots (`stages.2
 1. Download every attachment with a non-null `jira_url` via `jira.sh download <jira_url> "<artifacts_dir>/<path>"` (`path` is already ASCII-safe and deduped, computed by `attachments[]` in Stage 1 Step 4; `filename` stays the original, unsanitized name for display). A `.chls` mentioned in text with no matching attachment (`jira_url: null`) cannot be downloaded; log it in `notes` and continue.
 2. Convert each `.chls` → `.har`, auto-detecting the converter:
    ```bash
-   "${CLAUDE_PLUGIN_ROOT}/lib/helpers/har.py" convert "<in.chls>" "<out.har>"
+   "${CLAUDE_PLUGIN_ROOT}/lib/helpers/har.py" convert "<artifacts_dir>/<in.chls>" "<artifacts_dir>/<out.har>"
    ```
    `NO_CONVERTER` on stderr (neither `makehar` nor Charles.app found) → note it, keep the `.chls` for manual conversion, continue (the investigation can still work from ticket text + screenshots).
 3. Set `done` / `converted` per attachment, and `har` to the converted file's `path` (extension swapped to `.har`) whenever conversion succeeded; a failed or skipped conversion leaves `har: null` and `converted: false`. Mark stage 2 complete.
@@ -117,7 +117,7 @@ Runs entirely outside plan mode, since it is the stage that does the actual `Bas
 1. **HAR evidence digest** (skip with a note if `attachments[]` has no converted `.har` and no screenshots; `evidence` stays `[]`). For each converted `.har`, extract ONLY the requests that matter, filter by `signals.technical` (endpoint ids, BO/context ids, flag names). Never read a whole HAR into context; they are huge.
 
    ```bash
-   "${CLAUDE_PLUGIN_ROOT}/lib/helpers/har.py" digest "<charles/name.har>" "<term1>" "<term2>"
+   "${CLAUDE_PLUGIN_ROOT}/lib/helpers/har.py" digest "<artifacts_dir>/<charles/name.har>" "<term1>" "<term2>"
    ```
 
    Refine iteratively: grep response bodies for the specific identifiers (e.g. a context id present in one session and absent in another; a flag value; a status code). Distill each finding into a **one-line** entry in `evidence[]`:
@@ -127,7 +127,7 @@ Runs entirely outside plan mode, since it is the stage that does the actual `Bas
    {"session": "fixed",  "finding": "context=6x3Srun... fires x6 (logout+login, en-US/en-CA/fr-CA)"}
    ```
 
-   Prefer a comparative shape when the ticket has a repro vs fixed/working session, the delta between sessions is usually the whole story. Read screenshots only if they add signal the HARs and text don't (UI state, error copy, toggle states); fold anything relevant into `evidence[]` the same way.
+   Prefer a comparative shape when the ticket has a repro vs fixed/working session, the delta between sessions is usually the whole story. Read screenshots (under `<artifacts_dir>/screenshots/`) only if they add signal the HARs and text don't (UI state, error copy, toggle states); fold anything relevant into `evidence[]` the same way.
 
 2. **Entry points**, in three steps:
 
@@ -180,19 +180,19 @@ Mark stage 5 complete → Stage 6.
 
 ### `not_app_bug`
 
-1. Read `templates/mini-spike.md` (this skill's directory) and write `~/Downloads/<KEY>/spike.md` in Jira wiki markup, filled from `signals`, `evidence`, the root cause, and `plan.spike_owner`.
+1. Read `templates/mini-spike.md` (this skill's directory) and write `<artifacts_dir>/spike.md` (`artifacts_dir` from `bugfix.json`) in Jira wiki markup, filled from `signals`, `evidence`, the root cause, and `plan.spike_owner`.
 2. Iterate with the user on content and formatting; rewrite `spike.md` each round.
 3. **Entry-points refinement (2c).** If `entry_points_topic` is set and the root cause in `plan.root_cause` names a file not already in that topic's stored `paths`, ask once whether to add it (`entrypoints.sh save --topic <entry_points_topic> --paths <existing+new> --from <KEY>`). Skip silently when `entry_points_topic` is `null`, or the root-cause file is already covered.
 4. When satisfied, **ask** whether to post it as a Jira comment. Only on explicit yes:
    ```bash
-   "${CLAUDE_PLUGIN_ROOT}/lib/helpers/jira.sh" comment <KEY> "$HOME/Downloads/<KEY>/spike.md"
+   "${CLAUDE_PLUGIN_ROOT}/lib/helpers/jira.sh" comment <KEY> "<artifacts_dir>/spike.md"
    ```
    Close in ONE `metadata.sh write ... --file bugfix.json` that sets `status=complete` and the cost: run `"${CLAUDE_PLUGIN_ROOT}/lib/helpers/cost.sh" record "<KEY>" --file bugfix.json > .doer/tickets/<KEY>/cost-record.json`, add `.cost = $cost[0]` to the filter and pass `--slurpfile cost .doer/tickets/<KEY>/cost-record.json`, deleting `cost-record.json` after the successful write. If the record output is empty or not a JSON object, use `"${CLAUDE_PLUGIN_ROOT}/lib/helpers/cost.sh" unknown "<reason>"` instead; never store `cost: null` and never let cost block the close. Then release the lock and session marker: `"${CLAUDE_PLUGIN_ROOT}/lib/helpers/workspace-guard.sh" release "<KEY>"`. **A spike does not
    go to device; stop here.**
 
 ## Stage 6 - Verify on device & Deliver (`app_bug` only)
 
-1. **Ask whether reproducing this on device needs anything forced.** Plain-chat question: *"Does verifying this fix on your device need anything forced (a captured network response, an internal flag or kill switch), or can you reproduce the scenario as-is?"* On yes, invoke `wk:replay` (Skill tool, inject mode), passing `entry_points[]` as context. On completion, hold a short summary (`{"technique": ..., "summary": ...}`) for step 10's write into `replay`. On no, `replay` stays `null`.
+1. **Ask whether reproducing this on device needs anything forced.** Plain-chat question: *"Does verifying this fix on your device need anything forced (a captured network response, an internal flag or kill switch), or can you reproduce the scenario as-is?"* On yes, invoke `wk:replay` (Skill tool, inject mode), passing `entry_points[]` as context and saying the captures are in `<artifacts_dir>/charles/`. On completion, hold a short summary (`{"technique": ..., "summary": ...}`) for step 10's write into `replay`. On no, `replay` stays `null`.
 2. Invoke `wk:protologs` (Skill tool, inject mode), passing `entry_points[]` from `bugfix.json` as the user-specified entry points (protologs' Step 2.5 will not re-ask). Since the entry points are user-specified, protologs starts there regardless of its own hop budget, and traces down through the diff to the boundary. If the logging scope is unclear, ask the user how far up/down to instrument first. **If step 1 ran replay, tell protologs' agent to skip any hunk between `// REPLAY START` and `// REPLAY END`**: that code is forced scaffolding for reproduction, not the fix, and protologs' own slice now includes the `[TEMP] REPLAY` commit's diff (`skills/protologs/SKILL.md` computes it from `git diff <BASE>...HEAD --name-only`), so without this exclusion it instruments code that is about to be reverted and creates overlapping edits between the two skills' eventual reverts.
 3. The user runs the build on device; confirm the logs show the expected flow and the fix behaves.
 4. Invoke `wk:protologs cleanup`; verify no trace remains: `"${CLAUDE_PLUGIN_ROOT}/lib/helpers/git-checks.sh" trace PROTOLOG`. Exit 2 means the base is unusable or git failed: stop and report it, never read it as an empty or clean result. (Its `PROTOLOG - ` pattern, with no trailing boundary, does not false-positive on the still-live `PROTOLOG_RESPONSE - ` lines replay leaves behind at this point).

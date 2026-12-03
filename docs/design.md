@@ -17,7 +17,7 @@ ${CLAUDE_CONFIG_DIR:-$HOME/.claude}/wk/preferences.json    # locale only, global
 ./.doer/config.json                  # per-repo Jira config (base URL + token env var name)
 ./.doer/entry-points.json            # per-repo bugfix entry-point map (topic -> files)
 ./.doer/tickets/{ID}/                # per-repo control state (metadata.json | bugfix.json)
-~/Downloads/{KEY}/                   # bugfix heavy artifacts
+~/Downloads/doer/{KEY}/              # bugfix heavy artifacts
 ```
 
 **`.doer/` never reaches the team.** The Workspace Guard adds it to

@@ -28,7 +28,7 @@ ${CLAUDE_CONFIG_DIR:-$HOME/.claude}/wk/
     ├── mi-state.json                  # only inside MI (MI_SESSION_DATA set): the open question, gate runs and last budget figures behind the snapshot of lib/helpers/mi-snapshot.py; the question is stored as asked, in the chat language, the one exception to English state
     └── lock.json                      # per-ticket lock (workspace-guard.md)
 
-~/Downloads/{TICKET-ID}/               # bugfix only: heavy artifacts
+~/Downloads/doer/{TICKET-ID}/          # bugfix only: heavy artifacts
 ├── charles/  *.chls + *.har
 └── screenshots/
 ```

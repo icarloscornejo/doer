@@ -2,6 +2,16 @@
 
 All notable changes to the Doer Work Kit. Follows SemVer. History for 1.x through 6.9.0 is archived at [`docs/CHANGELOG-archive-6x.md`](./docs/CHANGELOG-archive-6x.md).
 
+## 7.30.0
+
+### Changed
+
+- **Bugfix artifacts folder (DOER-11).** `/wk:bugfix` keeps Charles sessions, screenshots and the spike in `~/Downloads/doer/<KEY>/` instead of one top level folder per ticket in Downloads, and `/wk:replay` looks there too. A ticket already in progress keeps using the `artifacts_dir` stored in its `bugfix.json`, now also for conversion, digest, spike and the folder handed to replay. No new setting.
+
+### Known limits
+
+- Existing folders are not moved. A ticket in progress whose folder was moved by hand still points at the old path.
+
 ## 7.29.0
 
 ### Added

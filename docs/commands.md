@@ -96,7 +96,7 @@ anytime with `/wk:doer <TICKET-ID>`.
   explicit yes.
 
 Control state lives in `./.doer/tickets/<KEY>/` (never reaches git); heavy
-artifacts (network captures, screenshots, the spike) in `~/Downloads/<KEY>/`
+artifacts (network captures, screenshots, the spike) in `~/Downloads/doer/<KEY>/`
 for easy manual inspection.
 
 ## `/wk:replay`

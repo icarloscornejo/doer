@@ -141,8 +141,9 @@ into a manual split.
 
 ### Step 2 - Locate the evidence (network technique only)
 
-Reuse `~/Downloads/<KEY>/charles/` when `/wk:bugfix` already downloaded it for this
-ticket. Otherwise ask (plain chat, open-ended) for the `.har`, or a `.chls` to
+Reuse the captures `/wk:bugfix` already downloaded for this ticket: look in
+the folder `/wk:bugfix` hands over, else `~/Downloads/doer/<KEY>/charles/`.
+When there is none, ask (plain chat, open-ended) for the `.har`, or a `.chls` to
 convert:
 
 ```bash

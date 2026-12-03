@@ -1,7 +1,7 @@
 Mini-spike template (Jira wiki markup).
 
 Use this when verdict = not_app_bug. Fill from bugfix.json (signals, evidence, analysis, plan.spike_owner)
-and ticket.md. Output goes to ~/Downloads/<KEY>/spike.md. Keep it tight and evidence-first.
+and ticket.md. Output goes to <artifacts_dir>/spike.md. Keep it tight and evidence-first.
 
 Voice:
 - Senior and direct. State the finding, do not soften it. No "it seems", "it appears", "possibly".

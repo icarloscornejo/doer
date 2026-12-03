@@ -549,7 +549,7 @@ DOER_SKILL_MD="$REPO_ROOT/skills/doer/SKILL.md"
 WRAPUP_MD="$REPO_ROOT/skills/doer/stages/05-wrapup.md"
 DOER_FRONT="$(awk 'NR==1&&/^---$/{f=1;next} f&&/^---$/{exit} f' "$DOER_SKILL_MD")"
 DOER_DISPATCH="$(md_section "$DOER_SKILL_MD" '## Entry-point dispatch')"
-np_has "doer frontmatter is version 7.29.0" "$DOER_FRONT" 'version: 7.29.0'
+np_has "doer frontmatter is version 7.30.0" "$DOER_FRONT" 'version: 7.30.0'
 np_has "doer description mentions --no-pr" "$DOER_FRONT" '--no-pr'
 np_has "doer dispatch shows <ID> [--no-pr]" "$DOER_DISPATCH" '<ID> [--no-pr]'
 np_has "doer dispatch mentions --no-pr" "$DOER_DISPATCH" '--no-pr'
@@ -585,7 +585,7 @@ np_closing_line "wrapup has a no-PR closing line without PR wording" "$WRAPUP_TE
 
 BUGFIX_FRONT="$(awk 'NR==1&&/^---$/{f=1;next} f&&/^---$/{exit} f' "$BUGFIX_MD")"
 BUGFIX_TEXT="$(cat "$BUGFIX_MD")"
-np_has "bugfix frontmatter is version 7.29.0" "$BUGFIX_FRONT" 'version: 7.29.0'
+np_has "bugfix frontmatter is version 7.30.0" "$BUGFIX_FRONT" 'version: 7.30.0'
 np_has "bugfix description mentions --no-pr" "$BUGFIX_FRONT" '--no-pr'
 np_has "bugfix Stage 0 mentions --no-pr" "$BUGFIX_STAGE0" '--no-pr'
 np_has "bugfix Stage 0 records no_pr" "$BUGFIX_STAGE0" 'no_pr'
@@ -602,9 +602,9 @@ np_closing_line "bugfix Stage 6 has a no-PR closing line without PR wording" "$B
 np_lacks "bugfix never says open the PR" "$BUGFIX_TEXT" 'open the PR'
 
 PLUGIN_JSON_VERSION="$(jq -r '.version' "$REPO_ROOT/.claude-plugin/plugin.json")"
-if [ "$PLUGIN_JSON_VERSION" = "7.29.0" ]; then pass "no-pr prose: plugin.json version is 7.29.0"; else fail "no-pr prose: plugin.json version is 7.29.0"; fi
+if [ "$PLUGIN_JSON_VERSION" = "7.30.0" ]; then pass "no-pr prose: plugin.json version is 7.30.0"; else fail "no-pr prose: plugin.json version is 7.30.0"; fi
 np_has "README mentions --no-pr" "$(cat "$REPO_ROOT/README.md")" '--no-pr'
-np_has "README states Plugin version 7.29.0" "$(cat "$REPO_ROOT/README.md")" 'Plugin version 7.29.0'
+np_has "README states Plugin version 7.30.0" "$(cat "$REPO_ROOT/README.md")" 'Plugin version 7.30.0'
 CHANGELOG_718="$(awk '/^## 7\.18\.0/{g=1;next} g&&/^## /{exit} g' "$REPO_ROOT/CHANGELOG.md")"
 np_has "CHANGELOG has a 7.18.0 heading" "$(cat "$REPO_ROOT/CHANGELOG.md")" '## 7.18.0'
 np_has "CHANGELOG 7.18.0 entry mentions --no-pr" "$CHANGELOG_718" '--no-pr'
@@ -776,6 +776,41 @@ hs_prose "docs/dream.md states the managed policy precondition" "$DREAM_DOC_B" '
 hs_prose "docs/dream.md says the text goes to the inference service" "$DREAM_DOC_B" 'inference service'
 hs_prose "docs/dream.md no longer says the model half is next" "$(printf '%s' "$DREAM_DOC_B" | grep -c 'next release')" '0'
 hs_prose "AGENTS.md lists dream.py" "$(cat "$REPO_ROOT/AGENTS.md")" 'dream.py'
+
+# --- DOER-11: bugfix artifacts live in ~/Downloads/doer/<KEY>/ ---
+dl_has() { # dl_has <desc> <text> <fixed-string>
+  if printf '%s\n' "$2" | grep -qF -- "$3"; then pass "downloads: $1"; else fail "downloads: $1"; fi
+}
+# Per occurrence, not per line: the Stage 0 mkdir holds two paths on one line.
+DL_ALL="$(git -C "$REPO_ROOT" grep --no-line-number -ohE 'Downloads/.{0,5}' -- . ':(exclude)CHANGELOG.md' ':(exclude)docs/CHANGELOG-archive-6x.md' ':(exclude).doer' ':(exclude)tests/skills.sh')"
+# An empty match list means git grep itself broke, so it fails too.
+if [ -n "$DL_ALL" ] && ! printf '%s\n' "$DL_ALL" | grep -qv '^Downloads/doer/'; then pass "downloads: no path outside Downloads/doer/"; else fail "downloads: no path outside Downloads/doer/"; fi
+
+# Run the Stage 0 mkdir for real, with HOME and cwd inside a temp dir.
+DL_MKDIR="$(printf '%s\n' "$BUGFIX_STAGE0" | grep -F 'mkdir -p' | sed 's/<KEY>/ABC-1/g')"
+DL_TMP="$(mktemp -d)"
+if [ "$(printf '%s\n' "$DL_MKDIR" | grep -c 'mkdir -p')" = "1" ] && (cd "$DL_TMP" && HOME="$DL_TMP" bash -c "$DL_MKDIR") \
+   && [ -d "$DL_TMP/Downloads/doer/ABC-1/charles" ] && [ -d "$DL_TMP/Downloads/doer/ABC-1/screenshots" ] \
+   && [ ! -e "$DL_TMP/Downloads/ABC-1" ]; then
+  pass "downloads: Stage 0 mkdir creates charles and screenshots under Downloads/doer/<KEY>"
+else
+  fail "downloads: Stage 0 mkdir creates charles and screenshots under Downloads/doer/<KEY>"
+fi
+rm -rf "$DL_TMP"
+
+dl_has "bugfix.json example artifacts_dir" "$BUGFIX_TEXT" '"artifacts_dir": "/Users/<user>/Downloads/doer/PDE-2779"'
+dl_has "Stage 0 stores the expanded path" "$BUGFIX_STAGE0" '`/Users/<user>/Downloads/doer/<KEY>`, never a literal `$HOME`'
+dl_has "Stage 2 downloads under artifacts_dir" "$(md_section "$BUGFIX_MD" '## Stage 2')" '"<artifacts_dir>/<path>"'
+dl_has "Stage 2 converts under artifacts_dir" "$(md_section "$BUGFIX_MD" '## Stage 2')" '"<artifacts_dir>/<in.chls>" "<artifacts_dir>/<out.har>"'
+dl_has "Stage 3 digests under artifacts_dir" "$(md_section "$BUGFIX_MD" '## Stage 3')" 'digest "<artifacts_dir>/<charles/name.har>"'
+dl_has "Stage 3 reads screenshots under artifacts_dir" "$(md_section "$BUGFIX_MD" '## Stage 3')" '<artifacts_dir>/screenshots/'
+dl_has "spike is written under artifacts_dir" "$BUGFIX_SPIKE" 'write `<artifacts_dir>/spike.md`'
+dl_has "Jira comment reads the spike under artifacts_dir" "$(printf '%s\n' "$BUGFIX_SPIKE" | grep -F 'jira.sh" comment')" '"<artifacts_dir>/spike.md"'
+dl_has "mini-spike template output path" "$(cat "$REPO_ROOT/skills/bugfix/templates/mini-spike.md")" '<artifacts_dir>/spike.md'
+dl_has "Stage 6 hands replay the captures folder" "$BUGFIX_STAGE6" '`<artifacts_dir>/charles/`'
+dl_has "replay prefers the handed folder, else the new default" "$(md_section "$REPO_ROOT/skills/replay/SKILL.md" '### Step 2 - Locate')" 'the folder `/wk:bugfix` hands over, else `~/Downloads/doer/<KEY>/charles/`'
+CHANGELOG_730="$(awk '/^## 7\.30\.0/{g=1;next} g&&/^## /{exit} g' "$REPO_ROOT/CHANGELOG.md")"
+dl_has "CHANGELOG has a 7.30.0 entry naming the new folder" "$CHANGELOG_730" 'Downloads/doer'
 
 echo
 echo "Results: $PASS passed, $FAIL failed"
