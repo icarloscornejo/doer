@@ -12,7 +12,7 @@ description: >-
   the app's fault (API / CMS / backend / data / env) produces a mini-spike ready
   to post to Jira. Pass --no-pr at start for a branch that merges straight to
   its base branch (no PR description, merge-and-push closing line). Use /wk:doer for planned feature/refactor tickets instead.
-version: 7.30.2
+version: 7.30.3
 user-invocable: true
 allowed-tools: [Read, Write, Edit, Grep, Glob, Bash, AskUserQuestion, WebFetch, EnterPlanMode, ExitPlanMode, Skill, Agent]
 ---
@@ -211,7 +211,14 @@ Mark stage 5 complete → Stage 6.
    ```bash
    printf '%s' "<chosen message>" | "${CLAUDE_PLUGIN_ROOT}/lib/helpers/git-ops.sh" squash <base> <KEY> bugfix
    ```
-   prints `SKIP: 1 commit` (nothing to do) or `BACKUP <ref>` followed by the squash itself (backup ref, `reset --soft`, commit, verify exactly 1 commit remains, all atomic); narrate the backup ref (rollback: `git reset --hard <ref>`). Exit 1 means it refused for a stated reason (dirty tree, base not an ancestor) and changed nothing; exit 2 after a `BACKUP <ref>` line means a git step failed after the backup, so narrate the ref and the rollback and stop. Never append a `Co-Authored-By` trailer to any candidate; `git-ops.sh squash` strips one and prints `STRIPPED Co-Authored-By trailer`, and exits 1 if a repo-side git hook re-injects it.
+   prints `SKIP: 1 commit` alone (nothing to commit) or `BACKUP <ref>` followed by the squash itself (backup ref, `reset --soft`, commit with the repo's commit hooks, verify exactly 1 commit remains); a single commit is re-created the same way through the hooks (new SHA) and its output ends with `SKIP: 1 commit`. Hooks can be slow: run it with the Bash tool timeout set to 600000 ms. By outcome:
+   - Exit 0: narrate the backup ref, if one was printed (rollback: `git reset --hard <ref>`).
+   - Exit 1 with no `BACKUP` line: it refused for a stated reason (dirty tree, base not an ancestor) and changed nothing. Exit 1 after a `BACKUP` line: the squash commit landed and then failed verification; narrate the ref and the rollback and stop.
+   - Exit 2 with `commit refused` and `branch restored`: do not reset (that would discard what a hook wrote). Report the hook output to the dev (and to the orchestrator when one is driving); only the dev decides whether to fix and squash again, running the squash gate first as its own command. Never bypass the hook.
+   - Exit 2 with `interrupted` and `branch restored`: report that the hooks did not finish and stop.
+   - Any other exit 2 after a `BACKUP` line: a git step failed after the backup; narrate the ref and the rollback and stop.
+
+   Never append a `Co-Authored-By` trailer to any candidate; `git-ops.sh squash` strips one and prints `STRIPPED Co-Authored-By trailer`, and exits 1 if a repo-side git hook re-injects it.
 9. **PR description.**
    **No-PR.** When `no_pr` in `bugfix.json` is true, do not detect templates, dispatch the writer or ask for approval: narrate one line, "PR description skipped: this ticket has no PR", hold the literal `"skipped"` for step 10's write and go to step 10. Otherwise auto-detect a template:
    ```bash

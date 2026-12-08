@@ -87,7 +87,14 @@ Exit 1 or 2: STOP. Do not squash and do not offer the squash. Report the printed
 ```bash
 printf '%s' "<chosen message>" | "${CLAUDE_PLUGIN_ROOT}/lib/helpers/git-ops.sh" squash <base> <TICKET-ID> doer
 ```
-prints `SKIP: 1 commit` (nothing to do) or `BACKUP <ref>` followed by the squash itself (backup ref, `reset --soft`, commit, verify exactly 1 commit remains, all atomic); narrate the backup ref (rollback: `git reset --hard <ref>`). Exit 1 means it refused for a stated reason (dirty tree, base not an ancestor) and changed nothing; exit 2 after a `BACKUP <ref>` line means a git step failed after the backup, so narrate the ref and the rollback and stop. Never append a `Co-Authored-By` trailer to any candidate; `git-ops.sh squash` strips one and prints `STRIPPED Co-Authored-By trailer`, and exits 1 if a repo-side git hook re-injects it.
+prints `SKIP: 1 commit` alone (nothing to commit) or `BACKUP <ref>` followed by the squash itself (backup ref, `reset --soft`, commit with the repo's commit hooks, verify exactly 1 commit remains); a single commit is re-created the same way through the hooks (new SHA) and its output ends with `SKIP: 1 commit`. Hooks can be slow: run it with the Bash tool timeout set to 600000 ms. By outcome:
+- Exit 0: narrate the backup ref, if one was printed (rollback: `git reset --hard <ref>`).
+- Exit 1 with no `BACKUP` line: it refused for a stated reason (dirty tree, base not an ancestor) and changed nothing. Exit 1 after a `BACKUP` line: the squash commit landed and then failed verification; narrate the ref and the rollback and stop.
+- Exit 2 with `commit refused` and `branch restored`: do not reset (that would discard what a hook wrote). Report the hook output to the dev (and to the orchestrator when one is driving); only the dev decides whether to fix and squash again, running the squash gate first as its own command. Never bypass the hook.
+- Exit 2 with `interrupted` and `branch restored`: report that the hooks did not finish and stop.
+- Any other exit 2 after a `BACKUP` line: a git step failed after the backup; narrate the ref and the rollback and stop.
+
+Never append a `Co-Authored-By` trailer to any candidate; `git-ops.sh squash` strips one and prints `STRIPPED Co-Authored-By trailer`, and exits 1 if a repo-side git hook re-injects it.
 
 ## 6. PR description
 

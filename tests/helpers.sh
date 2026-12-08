@@ -793,7 +793,7 @@ grep -q '^BACKUP refs/doer-backup/SQ-1-pre-squash-' "$SQUASH_OUT_FILE" \
 git checkout -q -b feature/squash-single main
 printf 'only\n' > only.txt && git add -A && git commit -q --no-verify -m only
 SQUASH_SKIP="$(printf 'msg' | "$GIT_OPS_SH" squash main SQ-2 doer)"
-assert_eq "git-ops squash: a single commit is a no-op (SKIP)" "SKIP: 1 commit" "$SQUASH_SKIP"
+assert_eq "git-ops squash: a single commit collapses nothing (SKIP)" "SKIP: 1 commit" "$(printf '%s\n' "$SQUASH_SKIP" | tail -n1)"
 
 git checkout -q feature/squash
 printf 'dirty\n' >> f.txt
@@ -836,16 +836,16 @@ Co-Authored-By: Claude X <noreply@anthropic.com>"
 ONE_BEFORE_HEAD="$(git rev-parse HEAD)"
 SQUASH_ONE_OUT="$TMPDIR_TEST/squash_one_out.txt"
 printf 'msg' | "$GIT_OPS_SH" squash main SQ-3 doer > "$SQUASH_ONE_OUT"
-assert_eq "git-ops squash: a single commit with a trailer stays a no-op (SKIP)" \
+assert_eq "git-ops squash: a single commit with a trailer collapses nothing (SKIP)" \
   "SKIP: 1 commit" "$(tail -n1 "$SQUASH_ONE_OUT")"
 git log -1 --format=%B | grep -qi '^co-authored-by' \
-  && fail "git-ops squash: amends the trailer out of a single pre-existing commit" \
-  || pass "git-ops squash: amends the trailer out of a single pre-existing commit"
-assert_eq "git-ops squash: backs up before amending a single trailer-carrying commit" "$ONE_BEFORE_HEAD" \
+  && fail "git-ops squash: strips the trailer from a single pre-existing commit" \
+  || pass "git-ops squash: strips the trailer from a single pre-existing commit"
+assert_eq "git-ops squash: backs up before re-creating a single trailer-carrying commit" "$ONE_BEFORE_HEAD" \
   "$(git for-each-ref --format='%(objectname)' 'refs/doer-backup/SQ-3-pre-squash-*' | head -1)"
 grep -q '^STRIPPED Co-Authored-By trailer$' "$SQUASH_ONE_OUT" \
-  && pass "git-ops squash: prints STRIPPED for the amended single commit" \
-  || fail "git-ops squash: prints STRIPPED for the amended single commit"
+  && pass "git-ops squash: prints STRIPPED for the re-created single commit" \
+  || fail "git-ops squash: prints STRIPPED for the re-created single commit"
 
 git checkout -q -b feature/squash-zero main
 printf 'zero\n' > zero.txt && git add -A && git commit -q --no-verify -m "zero: subject
@@ -893,6 +893,107 @@ grep -q '^BACKUP refs/doer-backup/SQ-8-pre-squash-' "$SQUASH_HOOK_OUT" \
   && pass "git-ops squash: still announces the backup ref before the hook re-injection is caught" \
   || fail "git-ops squash: still announces the backup ref before the hook re-injection is caught"
 rm -f .git/hooks/prepare-commit-msg
+
+# --- git-ops.sh squash: the delivered commit runs the repo's commit hooks ---
+sh_repo() { # sh_repo <branch> <commits> [message]: fresh branch off main with <commits> commits
+  local step
+  git checkout -q -b "$1" main
+  for step in $(seq 1 "$2"); do
+    printf 'HOOKMARK %s %s\n' "$1" "$step" >> hooked.txt && git add -A && git commit -q --no-verify -m "${3:-step$step}"
+  done
+  SH_HEAD="$(git rev-parse HEAD)"
+}
+sh_hook() { # sh_hook <name> <body>
+  printf '#!/bin/sh\n%s\n' "$2" > ".git/hooks/$1" && chmod +x ".git/hooks/$1"
+}
+SH_OUT="$TMPDIR_TEST/squash_hooked_out.txt"
+SH_SEEN="$TMPDIR_TEST/squash_hook_seen.txt"
+sh_squash() { # sh_squash <ticket> <message>
+  printf '%s' "$2" | "$GIT_OPS_SH" squash main "$1" doer > "$SH_OUT" 2>&1
+  SH_EXIT=$?
+}
+sh_refused() { # sh_refused <label>: refused, HEAD and index back, named in the output
+  assert_eq "squash hooks: $1: exit 2" "2" "$SH_EXIT"
+  assert_eq "squash hooks: $1: HEAD is the pre-squash HEAD" "$SH_HEAD" "$(git rev-parse HEAD)"
+  assert_eq "squash hooks: $1: tree and index are clean" "" "$(git status --porcelain)"
+  grep -q 'commit refused.*branch restored.*refs/doer-backup/' "$SH_OUT" \
+    && pass "squash hooks: $1: says the commit was refused and names the backup" \
+    || fail "squash hooks: $1: says the commit was refused and names the backup"
+}
+SH_REJECT='git diff --cached | grep -q "^+HOOKMARK" && { echo "marker rejected" >&2; exit 1; }; exit 0'
+
+sh_repo feature/sh-precommit 2
+sh_hook pre-commit "$SH_REJECT"
+sh_squash SH-1 'feat: x'
+sh_refused "pre-commit rejects the delivered diff"
+grep -q 'marker rejected' "$SH_OUT" && pass "squash hooks: the hook's own output is shown" \
+  || fail "squash hooks: the hook's own output is shown"
+rm -f .git/hooks/pre-commit
+
+sh_repo feature/sh-commitmsg 2
+sh_hook commit-msg 'grep -q BADWORD "$1" && exit 1; exit 0'
+sh_squash SH-2 'feat: BADWORD'
+sh_refused "commit-msg rejects the message"
+rm -f .git/hooks/commit-msg
+
+sh_repo feature/sh-accept 2
+rm -f "$SH_SEEN"
+sh_hook pre-commit "git diff --cached | grep -c '^+HOOKMARK' > '$SH_SEEN'"
+sh_squash SH-3 'feat: x'
+assert_eq "squash hooks: accepting hook: exit 0, one commit" "0:1" "$SH_EXIT:$(git rev-list --count main..HEAD)"
+assert_eq "squash hooks: accepting hook ran and saw the whole delivered diff" "2" "$(cat "$SH_SEEN" 2>/dev/null)"
+rm -f .git/hooks/pre-commit
+
+sh_repo feature/sh-single-reject 1
+sh_hook pre-commit "$SH_REJECT"
+sh_squash SH-4 'unused'
+sh_refused "single commit"
+rm -f .git/hooks/pre-commit
+
+sh_repo feature/sh-single-trailer 1 'one
+
+Co-Authored-By: Claude X <noreply@anthropic.com>'
+sh_hook pre-commit "$SH_REJECT"
+sh_squash SH-5 'unused'
+sh_refused "single commit with a trailer"
+rm -f .git/hooks/pre-commit
+
+sh_repo feature/sh-single-accept 1
+printf 'HOOKMARK authored\n' >> hooked.txt && git add -A
+GIT_AUTHOR_NAME='Other Person' GIT_AUTHOR_EMAIL='other@example.com' GIT_AUTHOR_DATE='2020-01-02T03:04:05+05:00' \
+  git commit -q --amend --no-edit --reset-author --no-verify
+SH_AUTHOR="$(git log -1 --format='%an|%ae|%aI')"
+rm -f "$SH_SEEN"
+sh_hook pre-commit "git diff --cached | grep -c '^+HOOKMARK' > '$SH_SEEN'"
+sh_squash SH-6 'unused'
+assert_eq "squash hooks: single commit: hook ran on its diff" "2" "$(cat "$SH_SEEN" 2>/dev/null)"
+assert_eq "squash hooks: single commit: keeps its message" "step1" "$(git log -1 --format=%B)"
+assert_eq "squash hooks: single commit: keeps its author" "$SH_AUTHOR" "$(git log -1 --format='%an|%ae|%aI')"
+assert_eq "squash hooks: single commit: reports SKIP" "SKIP: 1 commit" "$(tail -n1 "$SH_OUT")"
+rm -f .git/hooks/pre-commit
+
+sh_repo feature/sh-rewrite 2
+sh_hook pre-commit 'echo "written by hook" >> hooked.txt; exit 1'
+sh_squash SH-7 'feat: x'
+assert_eq "squash hooks: rewriting hook: exit 2, HEAD restored" "2:$SH_HEAD" "$SH_EXIT:$(git rev-parse HEAD)"
+assert_eq "squash hooks: rewriting hook: index is the pre-squash one" "" "$(git diff --cached --name-only)"
+assert_eq "squash hooks: rewriting hook: its edit stays in the working tree" "written by hook" "$(tail -n1 hooked.txt)"
+rm -f .git/hooks/pre-commit
+git checkout -q -- .
+
+sh_repo feature/sh-interrupt 2
+SH_PIDFILE="$TMPDIR_TEST/squash_pid"
+rm -f "$SH_PIDFILE"
+sh_hook pre-commit "i=0; while [ ! -s '$SH_PIDFILE' ] && [ \$i -lt 50 ]; do sleep 0.1; i=\$((i+1)); done; kill -TERM \"\$(cat '$SH_PIDFILE')\"; exit 0"
+printf 'feat: x' | "$GIT_OPS_SH" squash main SH-8 doer > "$SH_OUT" 2>&1 &
+echo $! > "$SH_PIDFILE"
+wait $!
+SH_EXIT=$?
+assert_eq "squash hooks: interrupted: exit 2, HEAD restored" "2:$SH_HEAD" "$SH_EXIT:$(git rev-parse HEAD)"
+assert_eq "squash hooks: interrupted: tree and index are clean" "" "$(git status --porcelain)"
+grep -q 'interrupted; branch restored' "$SH_OUT" && pass "squash hooks: interrupted: says so" \
+  || fail "squash hooks: interrupted: says so"
+rm -f .git/hooks/pre-commit
 
 # --- git-ops.sh revert-temp ---
 git checkout -q -b feature/revert main

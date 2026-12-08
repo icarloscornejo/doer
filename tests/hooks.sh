@@ -459,6 +459,36 @@ run_guard "$GIT_COMMIT_GUARD" \
 SZ=$(guard_out_size "$DIR/out_nomark3.txt")
 assert_eq "git-commit-no-verify-guard.sh is silent with no live session marker" "0" "$SZ"
 
+# The squash pipe commits through git-ops.sh, which runs the repo's hooks: a
+# message that merely mentions "git commit" must not block it. Each denied case
+# differs from an allowed one in a single element.
+write_marker "$DIR" doer
+guard_case() { # guard_case <allow|deny> <label> <command as JSON string content>
+  run_guard "$GIT_COMMIT_GUARD" "$3" "$DIR/out_squash.txt"
+  local verdict=allow
+  [ "$(guard_out_size "$DIR/out_squash.txt")" -eq 0 ] || verdict=deny
+  assert_eq "no-verify guard: $2" "$1" "$verdict"
+}
+SQ_ARGS='squash main T-1 doer'
+guard_case allow "squash pipe with the plugin-root path" \
+  "printf '%s' \\\"fix: run hooks on git commit\\\" | \\\"\${CLAUDE_PLUGIN_ROOT}/lib/helpers/git-ops.sh\\\" $SQ_ARGS"
+guard_case allow "squash pipe with an absolute path and a multiline message" \
+  "printf '%s' \\\"fix: git commit\\n\\nbody\\\" | \\\"/opt/wk/7.0.0/lib/helpers/git-ops.sh\\\" $SQ_ARGS"
+guard_case allow "squash pipe with the repo-relative path and a single-quoted message" \
+  "printf '%s' 'fix: \$(git commit) is text here' | lib/helpers/git-ops.sh $SQ_ARGS"
+guard_case deny "an expansion in the path" \
+  "printf '%s' 'x' | \\\"\$(git commit -m y)/lib/helpers/git-ops.sh\\\" $SQ_ARGS"
+guard_case deny "a commit chained before the pipe" \
+  "printf '%s' 'x'; git commit -m y | lib/helpers/git-ops.sh $SQ_ARGS"
+guard_case deny "a command substitution in a double-quoted message" \
+  "printf '%s' \\\"\$(git commit -m y)\\\" | lib/helpers/git-ops.sh $SQ_ARGS"
+guard_case deny "a commit on a second line" \
+  "printf '%s' 'x' | lib/helpers/git-ops.sh $SQ_ARGS\\ngit commit -m y"
+guard_case deny "a commit chained after the squash" \
+  "printf '%s' 'x' | lib/helpers/git-ops.sh $SQ_ARGS && git commit -m y"
+guard_case deny "a plain git commit" 'git commit -m x'
+rm -f "$DIR/.doer/wk-session-$$.json"
+
 cd "$REPO_ROOT" || exit 1
 
 # =====================================================================

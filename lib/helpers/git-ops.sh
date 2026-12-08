@@ -23,7 +23,9 @@ Usage: git-ops.sh <command> [args...]
 Commands:
   squash <base> <ticket> <doer|bugfix>        Collapse commits since <base> into
                                                 one; the commit message is read
-                                                from stdin.
+                                                from stdin. Runs the repo's
+                                                commit hooks; a refused commit
+                                                restores the branch (exit 2).
   scrub-history <base> <ticket> <doer|bugfix>  Strip .doer/ from history since
                                                 <base>. Rewrites SHAs; caller
                                                 confirms with the dev first.
@@ -117,34 +119,45 @@ case "$CMD" in
       echo "SKIP: 1 commit"
       exit 0
     fi
+    # A single commit is re-created the same way, not amended: it was made with
+    # hooks skipped, and during an amend a hook sees an empty staged diff. It
+    # keeps its own message and author; the stdin message is not used.
     if [ "$COUNT" -eq 1 ]; then
       LAST_MSG="$(git log -1 --format=%B)" || fail_git
-      if printf '%s\n' "$LAST_MSG" | has_coauthor; then
-        BACKUP_REF="refs/${KIND}-backup/${TICKET}-pre-squash-$(date +%s)"
-        git update-ref "$BACKUP_REF" HEAD || fail_git
-        echo "BACKUP $BACKUP_REF"
-        LAST_STRIPPED="$(printf '%s\n' "$LAST_MSG" | strip_coauthor)"
-        AMEND_MSG="$(printf '%s\n' "$LAST_STRIPPED" | git stripspace)" || fail_after_backup stripspace
-        printf '%s\n' "$AMEND_MSG" | git commit --amend --no-verify -F - || fail_after_backup "commit --amend"
-        echo "STRIPPED Co-Authored-By trailer"
-        AMENDED_MSG="$(git log -1 --format=%B)" || fail_after_backup log
-        printf '%s\n' "$AMENDED_MSG" | has_coauthor \
-          && { echo "git-ops.sh squash: Co-Authored-By trailer survived the commit" >&2; exit 1; }
-      fi
-      echo "SKIP: 1 commit"
-      exit 0
+      LAST_STRIPPED="$(printf '%s\n' "$LAST_MSG" | strip_coauthor)"
+      CLEAN_MSG="$(printf '%s\n' "$LAST_STRIPPED" | git stripspace)" || fail_git
+      GIT_AUTHOR_NAME="$(git log -1 --format=%an)" || fail_git
+      GIT_AUTHOR_EMAIL="$(git log -1 --format=%ae)" || fail_git
+      GIT_AUTHOR_DATE="$(git log -1 --format=%aI)" || fail_git
+      export GIT_AUTHOR_NAME GIT_AUTHOR_EMAIL GIT_AUTHOR_DATE
     fi
     BACKUP_REF="refs/${KIND}-backup/${TICKET}-pre-squash-$(date +%s)"
     git update-ref "$BACKUP_REF" HEAD || fail_git
     echo "BACKUP $BACKUP_REF"
+    # restore_branch <why>: HEAD and index go back to the backup. The working tree
+    # is left alone, so whatever a hook wrote stays visible.
+    restore_branch() {
+      git reset -q "$BACKUP_REF" || fail_after_backup "reset to the backup"
+      git status --short >&2 || true  # fail-open ok: only lists what a hook left behind
+      echo "git-ops.sh squash: $1; branch restored, do not reset. Backup: $BACKUP_REF" >&2
+      exit 2
+    }
+    trap 'restore_branch interrupted' INT TERM HUP
     git reset --soft "$BASE" || fail_after_backup reset
-    printf '%s' "$CLEAN_MSG" | git commit --no-verify -F - || fail_after_backup commit
+    # The delivered commit runs the repo's hooks, unlike the per-stage ones.
+    printf '%s\n' "$CLEAN_MSG" | git commit -F - \
+      || restore_branch "commit refused by a commit hook or by git (output above)"
+    trap - INT TERM HUP
+    if [ "$COUNT" -eq 1 ] && printf '%s\n' "$LAST_MSG" | has_coauthor; then
+      echo "STRIPPED Co-Authored-By trailer"
+    fi
     SQUASHED_MSG="$(git log -1 --format=%B)" || fail_after_backup log
     printf '%s\n' "$SQUASHED_MSG" | has_coauthor \
       && { echo "git-ops.sh squash: Co-Authored-By trailer survived the commit" >&2; exit 1; }
     FINAL_COUNT="$(git rev-list --count "$BASE"..HEAD)" || fail_after_backup rev-list
     [ "$FINAL_COUNT" -eq 1 ] \
       || { echo "git-ops.sh squash: expected 1 commit after squash, got $FINAL_COUNT" >&2; exit 1; }
+    [ "$COUNT" -ne 1 ] || echo "SKIP: 1 commit"
     ;;
 
   scrub-history)

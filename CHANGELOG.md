@@ -2,6 +2,12 @@
 
 All notable changes to the Doer Work Kit. Follows SemVer. History for 1.x through 6.9.0 is archived at [`docs/CHANGELOG-archive-6x.md`](./docs/CHANGELOG-archive-6x.md).
 
+## 7.30.3
+
+### Fixed
+
+- **The final squash runs the repo's commit hooks (DOER-14).** `git-ops.sh squash` no longer commits with `--no-verify`. A single-commit branch is re-created through the hooks too (same message and author, new SHA). When a hook or git refuses the commit, or the run is interrupted, the branch and index go back to where they were (exit 2, backup ref named, files a hook wrote are left in the working tree). Intermediate commits still skip hooks. The no-verify guard allows the documented squash pipe even when the message mentions `git commit`.
+
 ## 7.30.2
 
 ### Fixed
