@@ -144,6 +144,36 @@ assert_eq "init refuses when file already exists" "1 2" "$(jq -r '"\(.a) \(.b)"'
 echo 'not json' | "$METADATA_SH" init T-2 > /dev/null 2>/dev/null
 assert_eq "init refuses invalid JSON, no file created" "no" "$([ -f "./.doer/tickets/T-2/metadata.json" ] && echo yes || echo no)"
 
+INIT_DIR="./.doer/tickets/T-INIT"
+INIT_ERR="$TMPDIR_TEST/init.err"
+for bad_input in '' $' \n ' '[]' '1' '"x"' 'null' '{} {}' 'not json'; do
+  for track_flag in '' '--track-cost'; do
+    rm -rf "$INIT_DIR"
+    printf '%s' "$bad_input" | "$METADATA_SH" init T-INIT $track_flag > /dev/null 2>"$INIT_ERR"
+    INIT_EXIT=$?
+    INIT_LABEL="init $track_flag, stdin $(printf '%q' "$bad_input")"
+    assert_eq "$INIT_LABEL: exits 1" "1" "$INIT_EXIT"
+    assert_eq "$INIT_LABEL: says why" "yes" "$(grep -qF 'metadata.sh: stdin is not a single JSON object' "$INIT_ERR" && echo yes || echo no)"
+    assert_eq "$INIT_LABEL: creates nothing" "no" "$([ -e "$INIT_DIR" ] && echo yes || echo no)"
+  done
+done
+
+# As in production: cost.sh enter already created the ticket folder and its scratch.
+rm -rf "$INIT_DIR"; mkdir -p "$INIT_DIR"
+echo '{"id":"sess-A","ts":"t","usd":1}' > "$INIT_DIR/cost-entry.json"
+printf '' | "$METADATA_SH" init T-INIT --track-cost > /dev/null 2>&1
+assert_eq "init refused in an existing ticket folder: only the cost scratch remains" "cost-entry.json" "$(ls -A "$INIT_DIR")"
+assert_eq "init refused in an existing ticket folder: cost scratch untouched" '{"id":"sess-A","ts":"t","usd":1}' "$(cat "$INIT_DIR/cost-entry.json")"
+
+INIT_DOC='{"a":1,"nested":{"b":[2]}}'
+rm -rf "$INIT_DIR"
+printf '%s' "$INIT_DOC" | "$METADATA_SH" init T-INIT > /dev/null
+assert_eq "init accepts one object: written as jq prints it" "$(printf '%s' "$INIT_DOC" | jq .)" "$(cat "$INIT_DIR/metadata.json")"
+rm -rf "$INIT_DIR"
+printf '%s' "$INIT_DOC" | "$METADATA_SH" init T-INIT --track-cost > /dev/null
+assert_eq "init --track-cost accepts one object: fields kept, cost_sessions added" "$INIT_DOC array" "$(jq -r '"\(del(.cost_sessions) | tojson) \(.cost_sessions | type)"' "$INIT_DIR/metadata.json")"
+rm -rf "$INIT_DIR"
+
 "$METADATA_SH" write T-1 '.a = 99 | .c = "new"' > /dev/null
 assert_eq "write: single call batches multiple fields" "99 2 new" "$(jq -r '"\(.a) \(.b) \(.c)"' "$TARGET_PATH")"
 

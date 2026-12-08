@@ -2,6 +2,12 @@
 
 All notable changes to the Doer Work Kit. Follows SemVer. History for 1.x through 6.9.0 is archived at [`docs/CHANGELOG-archive-6x.md`](./docs/CHANGELOG-archive-6x.md).
 
+## 7.30.2
+
+### Fixed
+
+- **`metadata.sh init` refuses what is not one JSON object (DOER-13).** Empty or blank stdin, an array, a scalar, `null` or several values now exit 1 and create nothing. Before, empty input left a 0-byte metadata file that every later read and write tripped over. `init` and `write` share the same check.
+
 ## 7.30.1
 
 ### Fixed

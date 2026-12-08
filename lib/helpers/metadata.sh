@@ -24,8 +24,9 @@ Commands (take <TICKET-ID> first):
   path <TICKET-ID> [--file <name>]         Print the resolved file path.
   read <TICKET-ID> [--file <name>]         Print the file's current content.
   init <TICKET-ID> [--file <name>] [--track-cost]
-                                            Create the file from JSON on stdin.
-                                            Refuses if the file already exists.
+                                            Create the file from one JSON object on stdin.
+                                            Refuses anything else, and if the file
+                                            already exists.
                                             --track-cost registers the current session
                                             in cost_sessions (see cost.sh).
   write <TICKET-ID> <jq-filter> [jq-args...] [--require <stage>:<complete|skipped>] [--file <name>]
@@ -73,6 +74,12 @@ EOF
 
 [ $# -ge 1 ] || usage
 command -v jq >/dev/null 2>&1 || { echo "metadata.sh requires jq" >&2; exit 2; }
+
+# single_object [<file>]: succeeds only for exactly one JSON object (stdin without <file>).
+# `jq .` is not enough: it exits 0 on empty input.
+single_object() {
+  jq -es 'length == 1 and (.[0] | type) == "object"' "$@" > /dev/null 2>&1
+}
 
 # missing_fields <doc-file> <stage> <complete|skipped>
 # Returns 0 (nothing missing) or 1 (fields missing), printing {"missing":[...]};
@@ -352,7 +359,7 @@ case "$CMD" in
   init)
     [ ! -f "$TARGET" ] || { echo "metadata.sh: $TARGET already exists; use 'write' to modify it" >&2; exit 1; }
     CONTENT="$(cat)"
-    printf '%s' "$CONTENT" | jq . > /dev/null || { echo "metadata.sh: stdin is not valid JSON, $TARGET not created" >&2; exit 1; }
+    printf '%s' "$CONTENT" | single_object || { echo "metadata.sh: stdin is not a single JSON object, $TARGET not created" >&2; exit 1; }
     mkdir -p "$TICKET_DIR"
     TMP="${TARGET}.tmp.$$"
     if [ "$TRACK_COST" = 1 ]; then
@@ -405,7 +412,7 @@ ${FILTER}
       exit 1
     fi
     # A filter like `empty` or `., .` exits 0 and would truncate or corrupt the file.
-    if ! jq -es 'length == 1 and (.[0] | type) == "object"' "$TMP" > /dev/null 2>&1; then
+    if ! single_object "$TMP"; then
       rm -f "$TMP"
       echo "metadata.sh: transform output is not a single JSON object, $TARGET left untouched" >&2
       exit 1
