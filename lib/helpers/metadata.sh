@@ -50,7 +50,10 @@ Commands (no <TICKET-ID>):
                                             --require', standalone, against a proposed
                                             document (path, or stdin with '-' or
                                             omitted). Never touches metadata.json.
-                                            Prints {"missing":[...]}, exit 0/1.
+                                            Prints {"missing":[...]}, exit 0/1. Exit 2
+                                            when the check cannot run (unknown stage
+                                            or status, no valid result): message on
+                                            stderr, nothing on stdout.
                                             Stage 4 complete also validates evidence,
                                             anomalies, rationale, recommendation, the
                                             override and accepted_not_exercised fields.
@@ -72,10 +75,15 @@ EOF
 command -v jq >/dev/null 2>&1 || { echo "metadata.sh requires jq" >&2; exit 2; }
 
 # missing_fields <doc-file> <stage> <complete|skipped>
-# Prints {"missing":[...]} to stdout always; returns 0 if empty, 1 otherwise.
+# Returns 0 (nothing missing) or 1 (fields missing), printing {"missing":[...]};
+# returns 2 when the check cannot run: message on stderr, nothing on stdout.
 # Table source: lib/state.md, "Required fields before marking a stage complete".
 missing_fields() {
   local file="$1" stage="$2" status="$3" json n
+  case "$stage:$status" in
+    [1-5]:complete|4:skipped) ;;
+    *) echo "metadata.sh: required-fields check could not run (unknown stage or status: $stage:$status)" >&2; return 2 ;;
+  esac
   json="$(jq -c --arg stage "$stage" --arg status "$status" '
     # jq-compat:begin missing_fields
     def nonblank: type == "string" and test("\\S");
@@ -145,10 +153,14 @@ missing_fields() {
        then ["cost"] else [] end) as $missing_cost
     | {missing: ($missing_presence + $missing_value + $missing_stage4 + $missing_cost)}
     # jq-compat:end
-  ' "$file")" || { echo '{"missing":["<internal: jq failed>"]}' ; return 1; }
+  ' "$file")" || { echo "metadata.sh: required-fields check could not run (jq failed)" >&2; return 2; }
+  # An empty, non-JSON or multi-document result must never read as "nothing missing".
+  n="$(printf '%s' "$json" | jq -r '.missing | arrays | length')" || n=""
+  case "$n" in
+    ''|*[!0-9]*) echo "metadata.sh: required-fields check could not run (no valid result)" >&2; return 2 ;;
+  esac
   printf '%s\n' "$json"
-  n="$(printf '%s' "$json" | jq '.missing | length')"
-  [ "$n" -eq 0 ]
+  [ "$n" = 0 ]
 }
 
 # Cost tracking: the merge of one session sample into cost_sessions lives here
@@ -308,7 +320,7 @@ while [ $# -gt 0 ]; do
       shift 2
       ;;
     --require)
-      [ $# -ge 2 ] || { echo "metadata.sh: --require requires a value" >&2; exit 2; }
+      [ -n "${2:-}" ] || { echo "metadata.sh: --require requires a value" >&2; exit 2; }
       REQUIRE="$2"
       shift 2
       ;;
@@ -392,16 +404,21 @@ ${FILTER}
       echo "metadata.sh: jq transform failed, $TARGET left untouched" >&2
       exit 1
     fi
+    # A filter like `empty` or `., .` exits 0 and would truncate or corrupt the file.
+    if ! jq -es 'length == 1 and (.[0] | type) == "object"' "$TMP" > /dev/null 2>&1; then
+      rm -f "$TMP"
+      echo "metadata.sh: transform output is not a single JSON object, $TARGET left untouched" >&2
+      exit 1
+    fi
     if [ -n "$REQUIRE" ]; then
       RSTAGE="${REQUIRE%%:*}"
       RSTATUS="${REQUIRE#*:}"
-      MISSING_JSON="$(missing_fields "$TMP" "$RSTAGE" "$RSTATUS" || true)"
-      if [ "$(printf '%s' "$MISSING_JSON" | jq '.missing | length')" -ne 0 ]; then
+      MISSING_JSON="$(missing_fields "$TMP" "$RSTAGE" "$RSTATUS")" || {
         rm -f "$TMP"
-        echo "metadata.sh: write --require $REQUIRE failed, $TARGET left untouched:" >&2
-        printf '%s\n' "$MISSING_JSON" >&2
+        echo "metadata.sh: write --require $REQUIRE failed, $TARGET left untouched${MISSING_JSON:+:}" >&2
+        [ -z "$MISSING_JSON" ] || printf '%s\n' "$MISSING_JSON" >&2
         exit 1
-      fi
+      }
     fi
     if ! mv "$TMP" "$TARGET" 2>/dev/null; then
       rm -f "$TMP"

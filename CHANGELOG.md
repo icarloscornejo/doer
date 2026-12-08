@@ -2,6 +2,13 @@
 
 All notable changes to the Doer Work Kit. Follows SemVer. History for 1.x through 6.9.0 is archived at [`docs/CHANGELOG-archive-6x.md`](./docs/CHANGELOG-archive-6x.md).
 
+## 7.30.1
+
+### Fixed
+
+- **Required-fields check fails closed (DOER-12).** `metadata.sh write --require` no longer lets the write through when the check cannot run (it exits non-zero, or its result is empty, not JSON or not a single count). `check-required` exits 2 with a message and nothing on stdout in the same cases. A stage and status pair outside the required-fields table (`3`, `1:done`, `3:skipped`) is refused instead of checking nothing, and `--require ''` is a usage error.
+- **No more truncating writes.** `metadata.sh write`, with or without `--require`, refuses a transform whose output is empty or not a single JSON object and leaves the file untouched.
+
 ## 7.30.0
 
 ### Changed

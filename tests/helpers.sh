@@ -215,6 +215,78 @@ printf '{"stages":{"4":{"status":"skipped","skipped_acknowledged_by":"someone-el
   | "$METADATA_SH" check-required 4 skipped - > /dev/null 2>&1
 assert_eq "check-required: wrong skipped_acknowledged_by value is refused" "1" "$?"
 
+# --- metadata.sh: a required-fields check that cannot run is a failure, never a pass ---
+# The jq stub forwards to the real jq except for the call under test.
+JQ_STUB_DIR="$TMPDIR_TEST/jqstub"
+mkdir -p "$JQ_STUB_DIR"
+cat > "$JQ_STUB_DIR/jq" <<EOF
+#!/usr/bin/env bash
+case "\${JQ_STUB:-}:\$*" in
+  count:*.missing*length*) echo x; exit 0 ;;
+  fails:*"jq-compat:begin missing_fields"*) exit 5 ;;
+  silent:*"jq-compat:begin missing_fields"*) exit 0 ;;
+  garbage:*"jq-compat:begin missing_fields"*) echo garbage; exit 0 ;;
+esac
+exec "$(command -v jq)" "\$@"
+EOF
+chmod +x "$JQ_STUB_DIR/jq"
+
+REQ_TARGET=./.doer/tickets/T-REQ/metadata.json
+REQ_CLOSE='.stages["3"] = {status: "complete", iterations: 1, loop_outcome: "converged"} | .last_green_sha = "sha"'
+
+# refused_write <desc> <stub-mode> <expected-exit> <stderr-needle> <write args...>
+refused_write() {
+  local desc="$1" mode="$2" expected_exit="$3" needle="$4" before error exit_code
+  shift 4
+  rm -rf ./.doer/tickets/T-REQ
+  echo '{"stages":{"3":{"status":"pending"}}}' | "$METADATA_SH" init T-REQ > /dev/null
+  before="$(cat "$REQ_TARGET")"
+  error="$(JQ_STUB="$mode" PATH="$JQ_STUB_DIR:$PATH" "$METADATA_SH" write T-REQ "$@" 2>&1 > /dev/null)"
+  exit_code=$?
+  assert_eq "$desc: exit code" "$expected_exit" "$exit_code"
+  printf '%s' "$error" | grep -qF -- "$needle" \
+    && pass "$desc: says $needle" || fail "$desc: says $needle" "got: $error"
+  assert_eq "$desc: target untouched" "$before" "$(cat "$REQ_TARGET")"
+  assert_eq "$desc: no tmp leftover" "" "$(find ./.doer/tickets/T-REQ -name '*.tmp.*' 2>/dev/null)"
+}
+
+# refused_check <desc> <stub-mode> <stage> <status> <document>
+refused_check() {
+  local desc="$1" mode="$2" output exit_code
+  output="$(printf '%s' "$5" | JQ_STUB="$mode" PATH="$JQ_STUB_DIR:$PATH" "$METADATA_SH" check-required "$3" "$4" - 2> "$TMPDIR_TEST/check-err.txt")"
+  exit_code=$?
+  assert_eq "$desc: exit code" "2" "$exit_code"
+  assert_eq "$desc: nothing on stdout" "" "$output"
+  grep -qF "could not run" "$TMPDIR_TEST/check-err.txt" \
+    && pass "$desc: says could not run" || fail "$desc: says could not run" "got: $(cat "$TMPDIR_TEST/check-err.txt")"
+}
+
+REQ_GOOD_DOC='{"stages":{"3":{"status":"complete","completed_at":"t","iterations":1,"loop_outcome":"converged"}},"last_green_sha":"sha"}'
+for stub_mode in fails silent garbage count; do
+  refused_write "write --require, check $stub_mode" "$stub_mode" 1 "could not run" "$REQ_CLOSE" --require 3:complete
+  refused_check "check-required, check $stub_mode" "$stub_mode" 3 complete "$REQ_GOOD_DOC"
+done
+refused_check "check-required, empty document" "" 3 complete ""
+refused_check "check-required, two documents" "" 3 complete "$REQ_GOOD_DOC $REQ_GOOD_DOC"
+
+for bad_pair in 3 3:done 9:complete 3:skipped complete; do
+  refused_write "write --require $bad_pair" "" 1 "unknown stage or status" "$REQ_CLOSE" --require "$bad_pair"
+done
+refused_write "write --require with an empty value" "" 2 "requires a value" "$REQ_CLOSE" --require ""
+refused_check "check-required, unknown status" "" 3 done "$REQ_GOOD_DOC"
+refused_check "check-required, unknown stage" "" 9 complete "$REQ_GOOD_DOC"
+
+for bad_filter in 'empty' '., .' 'null' '[.]' '"text"'; do
+  refused_write "write, filter $bad_filter" "" 1 "not a single JSON object" "$bad_filter"
+  refused_write "write --require, filter $bad_filter" "" 1 "not a single JSON object" "$bad_filter" --require 3:complete
+done
+refused_write "write, two outputs with fields missing" "" 1 "not a single JSON object" '., .' --require 3:complete
+
+rm -rf ./.doer/tickets/T-REQ
+echo '{"stages":{"3":{"status":"pending"}}}' | "$METADATA_SH" init T-REQ > /dev/null
+PATH="$JQ_STUB_DIR:$PATH" "$METADATA_SH" write T-REQ "$REQ_CLOSE" --require 3:complete > /dev/null 2>&1
+assert_eq "jq stub with no mode: a complete transition still lands" "0" "$?"
+
 echo '{"skill_version":"7.9.0"}' | "$METADATA_SH" init T-5 > /dev/null
 assert_eq "version-check: same MAJOR is compatible" "compatible" "$("$METADATA_SH" version-check T-5 7.2.5)"
 "$METADATA_SH" version-check T-5 6.9.0 > /dev/null 2>&1
@@ -254,15 +326,14 @@ GOOD_STAGE4_DOC='{"ac":{"in_scope":["AC-1","AC-2"]},"stages":{"4":{"status":"com
 
 # check_stage4 <desc> <expected-exit> <needle-or-empty> <jq-modifier>
 # Applies the modifier to the good doc, runs check-required 4 complete, asserts
-# the exit code, and (when a needle is given) that the output names that path
-# and is not the generic internal jq failure.
+# the exit code, and (when a needle is given) that the output names that path.
 check_stage4() {
   local desc="$1" expected_exit="$2" needle="$3" modifier="$4" output exit_code
   output="$(printf '%s' "$GOOD_STAGE4_DOC" | jq -c "$modifier" | "$METADATA_SH" check-required 4 complete - 2>&1)"
   exit_code=$?
   assert_eq "stage4 check: $desc: exit code" "$expected_exit" "$exit_code"
   if [ -n "$needle" ]; then
-    if printf '%s' "$output" | grep -qF -- "$needle" && ! printf '%s' "$output" | grep -qF "<internal: jq failed>"; then
+    if printf '%s' "$output" | grep -qF -- "$needle"; then
       pass "stage4 check: $desc: names $needle"
     else
       fail "stage4 check: $desc: names $needle" "got: $output"

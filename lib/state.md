@@ -202,6 +202,8 @@ If `metadata.sh` reports a `write` failure (exit 2, mv failed):
 
 Deterministic presence check (no LLM), implemented by `metadata.sh write --require <stage>:<complete|skipped>` (validates the transformed document before swapping) and standalone by `metadata.sh check-required <stage> <complete|skipped> [<file>|-]`. If a field is missing, back-fill it from the best available source (git log timestamp, current time) and write again as a NEW transition, narrating the correction; only then does the status land.
 
+A check that cannot run is a failure, never a pass: a stage and status pair outside the table below, or no valid result, makes `check-required` exit 2 and `write --require` exit 1 without swapping. That refusal names no fields and is not fixed by back-filling: stop and report it. `write`, with or without `--require`, also refuses a transform whose output is not a single JSON object.
+
 | Stage | Required when `complete` | Required when `skipped` |
 |---|---|---|
 | 1 ac | `completed_at`, `metadata.ac` populated | n/a |
