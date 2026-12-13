@@ -2,6 +2,12 @@
 
 All notable changes to the Doer Work Kit. Follows SemVer. History for 1.x through 6.9.0 is archived at [`docs/CHANGELOG-archive-6x.md`](./docs/CHANGELOG-archive-6x.md).
 
+## 7.31.0
+
+### Fixed
+
+- **jq 1.7.1-apple, the `/usr/bin/jq` of macOS, works again (DOER-17).** `metadata.sh check-required` and `write --require` failed for every stage with "required-fields check could not run": that jq reads `X // [] as $paths` as `X // ([] as $paths | ...)`. `cost.sh sum` did not compile there either (an object value built with `+` needs parentheses). The suite now runs both commands with `/usr/bin/jq` when it exists, and fails on an unparenthesized `// ... as` binding anywhere under `lib/`.
+
 ## 7.30.3
 
 ### Fixed

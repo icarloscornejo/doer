@@ -397,7 +397,7 @@ def grouped(f): group_by(f) | map({key: (.[0] | f), value: sums}) | from_entries
 | ((($rows | map(select(.day == null)) | map({ticket_id: .id, repo, reason: "no usable date"}))
     + ($inrange | map(select(.kind.ok | not)) | map({ticket_id: .id, repo, reason: .kind.reason}))) | sort_by([.repo, .ticket_id])) as $unknown
 | {from: (if $from == "" then null else $from end), to: (if $to == "" then null else $to end), repos: $repos,
-   totals: ($summed | sums) + {unknown: ($unknown | length), without_wall: ($summed | map(select((.cost.wall_seconds | type) != "number")) | length)},
+   totals: (($summed | sums) + {unknown: ($unknown | length), without_wall: ($summed | map(select((.cost.wall_seconds | type) != "number")) | length)}),
    by_project: ($summed | grouped(.project)), by_repo: ($summed | grouped(.repo)), unknown_tickets: $unknown}'
 # jq-compat:end
 

@@ -136,7 +136,7 @@ missing_fields() {
           )
       end;
     . as $doc
-    | (if $status == "complete" then
+    | ((if $status == "complete" then
       {
         "1": [["stages","1","completed_at"], ["ac"]],
         "2": [["stages","2","completed_at"], ["plan"]],
@@ -148,7 +148,7 @@ missing_fields() {
       {
         "4": [["stages","4","completed_at"], ["stages","4","skipped_reason"], ["stages","4","skipped_acknowledged_by"]]
       }
-    else {} end)[$stage] // [] as $paths
+    else {} end)[$stage] // []) as $paths
     | [$paths[] as $p | select(($doc | getpath($p)) == null) | ($p | join("."))] as $missing_presence
     | (if $stage == "4" and $status == "skipped"
           and (($doc | getpath(["stages","4","skipped_acknowledged_by"])) != null)

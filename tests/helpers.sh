@@ -538,6 +538,71 @@ for jq_part in missing_fields status; do
     "$([ -n "$(printf '%s' "$JQ_PART_TEXT" | grep -q . && jq_compat_problems "$JQ_PART_TEXT"' | .a.[0]')" ] && echo rejected || echo accepted)"
 done
 
+# --- no unparenthesized `a // b as $x` under lib/: jq 1.7.1 binds `as` to `b` alone ---
+# From every `//` it scans forward until the `//` turns out to be closed in (a `|` or `;` at
+# depth 0, or a closer of an outer bracket). Reaching `as` first is a match. The file is read
+# into one string, so a binding split over lines is seen. Strings and comments are not parsed.
+unparenthesized_alt_bindings() { # <file>: prints file:line for every match
+  LC_ALL=C awk -v file="$1" '
+    { text = text $0 "\n" }
+    END {
+      total = length(text); line = 1
+      for (i = 1; i < total; i++) {
+        if (substr(text, i, 1) == "\n") line++
+        if (substr(text, i, 2) != "//") continue
+        depth = 0
+        for (j = i + 2; j <= total; j++) {
+          ch = substr(text, j, 1)
+          if (index("([{", ch)) depth++
+          else if (index(")]}", ch)) { if (--depth < 0) break }
+          else if (depth == 0 && (ch == "|" || ch == ";")) break
+          else if (depth == 0 && substr(text, j - 1, 8) ~ /^[^A-Za-z0-9_.$@]as[ \t\n]*[$[{]/) { print file ":" line; break }
+        }
+      }
+    }
+  ' "$1"
+}
+ALT_SAMPLE="$TMPDIR_TEST/alt-binding.jq"
+for alt_bad in '.a // [] as $x | $x' 'x[$s] // {} as $y | .' '.a // (.b|.c) as $x | .' '.a // []as $x | .' '.a // (.b)as $x | .' $'.a //\n  []\n  as $x | .'; do
+  printf '%s\n' "$alt_bad" > "$ALT_SAMPLE"
+  assert_eq "alt-binding checker rejects: ${alt_bad//$'\n'/\\n}" "$ALT_SAMPLE:1" "$(unparenthesized_alt_bindings "$ALT_SAMPLE")"
+done
+for alt_good in '(.a // []) as $x | $x' '.a // 0 | . as $x | $x' '(.a[$s] // {}) as $y | .' '.a // "" | has($k)'; do
+  printf '%s\n' "$alt_good" > "$ALT_SAMPLE"
+  assert_eq "alt-binding checker accepts: $alt_good" "" "$(unparenthesized_alt_bindings "$ALT_SAMPLE")"
+done
+ALT_MATCHES="$(find "${REPO_ROOT}/lib" -type f -not -path '*/__pycache__/*' | while IFS= read -r alt_file; do unparenthesized_alt_bindings "$alt_file"; done)"
+assert_eq "lib/ has no unparenthesized // binding" "" "$ALT_MATCHES"
+
+# --- the system jq (1.7.1-apple on macOS rejects jq text that 1.8 accepts) ---
+# Only jq is swapped: a directory holding one symlink goes first on PATH.
+if [ -x /usr/bin/jq ]; then
+  SYS_JQ_DIR="$TMPDIR_TEST/sys-jq"
+  mkdir -p "$SYS_JQ_DIR/work" && ln -sf /usr/bin/jq "$SYS_JQ_DIR/jq"
+  sys_jq() { (cd "$SYS_JQ_DIR/work" && PATH="$SYS_JQ_DIR:$PATH" "$@"); }
+  SYS_MISSING_DOC='{"stages":{"4":{"status":"skipped","completed_at":"t","skipped_reason":"x"}}}'
+  SYS_WANT='{"missing":["stages.4.skipped_acknowledged_by"]}'
+  SYS_OUT="$(printf '%s' "$SYS_MISSING_DOC" | sys_jq "$METADATA_SH" check-required 4 skipped - 2>/dev/null)"; SYS_EXIT=$?
+  assert_eq "system jq: check-required names the missing field and exits 1" "1 $SYS_WANT" "$SYS_EXIT $SYS_OUT"
+  SYS_OUT="$(printf '%s' "$SYS_MISSING_DOC" | jq -c '.stages["4"].skipped_acknowledged_by = "dev"' | sys_jq "$METADATA_SH" check-required 4 skipped - 2>/dev/null)"; SYS_EXIT=$?
+  assert_eq "system jq: check-required passes a complete document" '0 {"missing":[]}' "$SYS_EXIT $SYS_OUT"
+
+  SYS_TARGET="$SYS_JQ_DIR/work/.doer/tickets/SJ-1/metadata.json"
+  echo '{"stages":{"4":{"status":"pending"}}}' | sys_jq "$METADATA_SH" init SJ-1
+  SYS_BEFORE="$(cat "$SYS_TARGET")"
+  SYS_ERR="$(sys_jq "$METADATA_SH" write SJ-1 '.stages["4"] += {status: "skipped", skipped_reason: "x"}' --require 4:skipped 2>&1)"
+  assert_eq "system jq: write --require refuses a missing field" "1" "$?"
+  assert_eq "system jq: write --require names the missing field" "$SYS_WANT" "$(printf '%s\n' "$SYS_ERR" | grep '^{')"
+  assert_eq "system jq: a refused write leaves the file untouched" "$SYS_BEFORE" "$(cat "$SYS_TARGET")"
+  sys_jq "$METADATA_SH" write SJ-1 '.stages["4"] += {status: "skipped", skipped_reason: "x", skipped_acknowledged_by: "dev"}
+    | .status = "complete" | .completed_at = "2026-03-01T10:00:00Z" | .cost = {status: "known", total_usd: 1}' --require 4:skipped > /dev/null 2>&1
+  assert_eq "system jq: write --require accepts a complete document" "0" "$?"
+  assert_eq "system jq: the accepted write landed" "skipped" "$(jq -r '.stages["4"].status' "$SYS_TARGET")"
+  assert_eq "system jq: cost.sh sum counts the ticket" "1" "$(sys_jq "${REPO_ROOT}/lib/helpers/cost.sh" sum . 2>/dev/null | jq -r '.totals.tickets')"
+else
+  echo "SKIP  system jq: /usr/bin/jq not found"
+fi
+
 # --- DOER-3 cost per ticket: cost.sh + metadata.sh cost integration ---
 # Kept in its own file (sourced, so it shares pass/fail/assert_eq, the jq-compat
 # helpers above and the counters) to keep this file navigable.
