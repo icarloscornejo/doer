@@ -6,9 +6,11 @@
 
 The change has observable behavior (user-facing flow, bug with repro, conditional logic, analytics with AC) → **tests first**: the test-writer produces failing Given/When/Then-derived tests, then the code-writer makes them pass. The change is trivial/cosmetic (label, copy, constant, config) → **code first**: implement, then add minimal passing regression tests in the same iteration. The orchestrator picks, narrates the choice in one line, and moves on. When in doubt, tests first.
 
-## Iteration 1 (three Agent dispatches, per `lib/loop.md`)
+## Iteration 1 (the orchestrator writes the tests and the code itself; only the reviewer is an Agent)
 
-**1. Test-writer** (skip only if tests were imported at Stage 1). Prompt inlines `metadata.ac`, `metadata.plan`, and the chosen test order. Key instructions:
+Do not dispatch a test-writer or a code-writer Agent. You write both yourself in this session, with everything you already hold (`metadata.ac`, `metadata.plan`, the repo), following the instructions of steps 1 and 2 below as your own rules and making the commits they name. Then continue with step 3.
+
+**1. Tests** (skip only if tests were imported at Stage 1). Rules:
 
 - One or more scenarios per AC; test names reference the scenario (`given_user_has_cart_when_bap_loads_then_promos_shown`); follow repo conventions (read 2-3 existing test files; budget 5 files).
 - Tests-first mode: tests MUST currently fail. Code-first mode: tests MUST pass against the implemented change.
@@ -22,7 +24,7 @@ git add -A && git commit --no-verify -m "doer(<TICKET-ID>): BDD scenarios + fail
 ```
 (code-first mode: skip this commit here and fold it into the code-writer commit below, message `"doer(<TICKET-ID>): regression tests (direct)"` becomes part of the combined message.)
 
-**2. Code-writer.** Prompt inlines `metadata.ac`, `metadata.plan`, test file paths, last 2 changelog entries. Key instructions:
+**2. Code.** Rules:
 
 - Implement the plan; scenario names are the contract in tests-first mode. Follow codebase conventions; no new dependencies unless the plan names them (flag in changelog if unavoidable).
 - Run the full test suite after implementing; everything must pass.

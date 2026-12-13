@@ -2,6 +2,16 @@
 
 All notable changes to the Doer Work Kit. Follows SemVer. History for 1.x through 6.9.0 is archived at [`docs/CHANGELOG-archive-6x.md`](./docs/CHANGELOG-archive-6x.md).
 
+## 7.32.0
+
+### Added
+
+- **A runner for private rerun sets (DOER-15).** `lib/helpers/rerun.py` (`check`, `run`, `compare`) reruns closed tickets from their parent commits under named harness variants, one change per variant, and writes the results as JSON. Each cell runs headless in a one-commit workspace with no remote, under a sandbox profile, with the hidden tests restored only at scoring time. It records hidden-test passes, cost, rework and a contamination scan, stops on a usage threshold or a budget cap, and `compare` decides each variant as `keep`, `drop` or `not decided` against the noise band. The manifest and the results of a private set stay outside this repo (`docs/regression.md`, "Private sets").
+
+### Changed
+
+- **Stage 3 writes inline and Stage 1 skips the AC reviewer (DOER-15).** A harness ablation reran closed tickets under single-change variants. Two changes were kept: the orchestrator writes the tests and the code itself instead of delegating to test-writer and code-writer sub-agents, and Stage 1 no longer runs the AC reviewer agent (fidelity stays `unreviewed`). Together they cost 24% less on 5 tickets (23.61 to 17.95 USD) with the same green and complete runs and 275 against 276 hidden tests. Caveats: one run per cell and two baselines; the per-ticket noise band that makes only these two variants pass was chosen after seeing the data. The Stage 3 reviewer, the full-suite ritual, the emphasis wording and the three tested additions (final check, visible budget, problem report) did not beat the noise and were not kept.
+
 ## 7.31.0
 
 ### Fixed

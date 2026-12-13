@@ -629,6 +629,9 @@ fi
 # shellcheck source=lib/regression-tests.sh
 . "${REPO_ROOT}/tests/lib/regression-tests.sh"
 
+# shellcheck source=lib/rerun-tests.sh
+. "${REPO_ROOT}/tests/lib/rerun-tests.sh"
+
 # --- lessons.sh prune ---
 LESSONS_TEST_DIR="$TMPDIR_TEST/lessons"
 mkdir -p "$LESSONS_TEST_DIR"

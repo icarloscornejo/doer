@@ -65,6 +65,20 @@ regression.py report <run-a> <run-b>
 
 Each argument is a run id or a path to a `results.json`. It prints one header per run (agent command, plugin hash, model, `complete` or `INCOMPLETE`), `DIFFERENT CORPUS` or `DIFFERENT SCORER` when the hashes differ, one row per case with both statuses, seconds and cost, a verdict (`REGRESSED` pass to fail, `FIXED` fail to pass, `UNSCORED` pass to error or copied) and the totals of both runs. A cost total ends in `?` when a case has no cost. A missing or invalid input exits 1.
 
+## Private sets
+
+A set built from your own projects must not live in this repo. Keep the manifest (tickets, parent and solution commits, test commands, hidden paths) and every result in a private folder, and run the generic runner against it:
+
+```bash
+rerun.py check   --manifest M --work-dir W
+rerun.py run     --manifest M --results R --work-dir W --variant NAME=REF [--usage-command CMD]
+rerun.py compare --results R
+```
+
+`check` builds each workspace and proves the setup and test commands work before any agent runs. `run` executes one cell at a time (never in parallel), stops with exit 3 when the usage command reports a window past the threshold, and with exit 4 when the calibration stamp does not match. `compare` prints `keep`, `drop` or `not decided` per variant from the noise band of the baseline repeats.
+
+Residual limits of the runner: the sandbox profile denies the answer stores, the ticket repos and the credentials it knows, but does not block the network; the agent writes the tree that the hidden command scores, so list every harness file the hidden command loads in `trusted_paths`; a process that leaves its process group with `setsid` escapes the kill; the budget and usage checks run between cells, not inside one.
+
 ## Removing harness pieces for a new model
 
 Do this with each new model, one harness piece at a time (a hook, a gate, a stage rule, a prompt paragraph):
