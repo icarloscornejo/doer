@@ -1294,7 +1294,7 @@ unset CLAUDE_CODE_SESSION_ID
 SUMMARY_STAGES='{"1":{"usd":2.5,"inherited_cache_read_tokens":1240000,"own_cache_read_tokens":300000,"own_cache_read_usd":0.07},"2":{"usd":2.326,"inherited_cache_read_tokens":0,"own_cache_read_tokens":12450000,"own_cache_read_usd":3.05}}'
 new_doc S-1 "{\"cost\":{\"status\":\"known\",\"total_usd\":17.62,\"by_stage\":$SUMMARY_STAGES}}"
 assert_eq "summary: a known record prints status, total and one line per stage" \
-  "status: known|total: \$17.62|stage 1: \$2.50, inherited 1.2M, own 0.3M cache read, own cache read \$0.07|stage 2: \$2.33, inherited 0.0M, own 12.5M cache read, own cache read \$3.05" \
+  "status: known|total: \$17.62|stage 1: \$2.50, wall n/a, active n/a, inherited 1.2M, own 0.3M cache read, own cache read \$0.07|stage 2: \$2.33, wall n/a, active n/a, inherited 0.0M, own 12.5M cache read, own cache read \$3.05" \
   "$(cost_run summary S-1 | paste -sd '|' -)"
 cost_run summary S-1 > /dev/null; assert_eq "summary: a known record exits 0" "0" "$?"
 
@@ -1318,10 +1318,10 @@ new_doc S-6 '{"cost":{"status":"known","total_usd":3.5,"by_stage":null,"by_stage
 assert_eq "summary: by_stage null prints status and total without stage lines" "status: known|total: \$3.50" "$(cost_run summary S-6 | paste -sd '|' -)"
 cost_run summary S-6 > /dev/null; assert_eq "summary: by_stage null exits 0" "0" "$?"
 new_doc S-7 "{\"cost\":{\"status\":\"partial\",\"total_usd\":1,\"by_stage\":{\"5\":{\"usd\":1,\"inherited_cache_read_tokens\":0,\"own_cache_read_tokens\":0,\"own_cache_read_usd\":0}}}}"
-assert_eq "summary: a partial record prints its status and its stages" "status: partial|total: \$1.00|stage 5: \$1.00, inherited 0.0M, own 0.0M cache read, own cache read \$0.00" "$(cost_run summary S-7 | paste -sd '|' -)"
+assert_eq "summary: a partial record prints its status and its stages" "status: partial|total: \$1.00|stage 5: \$1.00, wall n/a, active n/a, inherited 0.0M, own 0.0M cache read, own cache read \$0.00" "$(cost_run summary S-7 | paste -sd '|' -)"
 
 new_doc S-8 '{"cost":{"status":"known","total_usd":null,"by_stage":{"3":{"usd":null}}}}'
-assert_eq "summary: missing numbers print n/a and do not fail" "status: known|total: n/a|stage 3: n/a, inherited n/a, own n/a cache read, own cache read n/a" "$(cost_run summary S-8 | paste -sd '|' -)"
+assert_eq "summary: missing numbers print n/a and do not fail" "status: known|total: n/a|stage 3: n/a, wall n/a, active n/a, inherited n/a, own n/a cache read, own cache read n/a" "$(cost_run summary S-8 | paste -sd '|' -)"
 new_doc S-9 '{"cost":{"status":"known","total_usd":1,"by_stage":{"10":{"usd":1},"2":{"usd":1}}}}'
 assert_eq "summary: stages come in numeric order" "stage 2|stage 10" "$(cost_run summary S-9 | grep '^stage' | cut -d: -f1 | paste -sd '|' -)"
 
@@ -1818,6 +1818,94 @@ assert_eq "sum: bad flags and dates exit 2 (unknown flag, missing value, impossi
   "$(printf '%s %s %s %s %s %s' "$(cost_sum_exit --bogus)" "$(cost_sum_exit "$SUM_ALPHA" --from)" "$(cost_sum_exit --from 2026-02-30)" "$(cost_sum_exit --from 2026-13-01)" "$(cost_sum_exit --from 2026-05-01 --to 2026-04-01)" "$(cost_sum_exit --to nope)")"
 assert_eq "sum: it is a cost.sh subcommand, documented, and no new helper file holds the sums" '[true,true,0]' \
   "$(printf '[%s,%s,%s]' "$("$COST_SH" 2>&1 | grep -q 'sum \[' && echo true || echo false)" "$(grep -qF 'cost.sh sum [' "${REPO_ROOT}/lib/state.md" && echo true || echo false)" "$(ls "${REPO_ROOT}"/lib/helpers | grep -ci 'sum')")"
+
+# --- DOER-16: time per stage (active, model, tools, waiting) ---
+tx_user() { # <ts>: a prompt typed by the dev
+  jq -nc --arg ts "$1" '{type:"user",timestamp:$ts,message:{role:"user",content:"go"}}'
+}
+tx_call() { # <ts> <message-id> <tool-use-id> <tool-name>: an assistant line holding one tool_use
+  jq -nc --arg ts "$1" --arg mid "$2" --arg id "$3" --arg name "$4" \
+    '{type:"assistant",timestamp:$ts,requestId:$mid,message:{id:$mid,model:"m-a",content:[{type:"tool_use",id:$id,name:$name,input:{}}],usage:{input_tokens:1,output_tokens:1}}}'
+}
+tx_result() { # <ts> <tool-use-id>
+  jq -nc --arg ts "$1" --arg id "$2" '{type:"user",timestamp:$ts,message:{role:"user",content:[{type:"tool_result",tool_use_id:$id,content:"ok"}]}}'
+}
+TIME_FIELDS='[.wall_seconds, .active_seconds, .model_seconds, .tool_seconds, .waiting_seconds, .time_reason]'
+
+cost_case
+unset CLAUDE_CODE_SESSION_ID
+TIME_DOC='{"skill_version":"7.33.0","status":"complete","created_at":"2026-01-01T00:00:00Z","cost_sessions":[{"id":"tm-1","ts":"2026-01-01T00:00:00Z","usd":null}],"stages":{"1":{"status":"complete","completed_at":"2026-01-01T00:20:00Z"},"2":{"status":"skipped","completed_at":"2026-01-01T00:20:00Z"},"5":{"status":"complete","completed_at":"2026-01-01T00:30:00Z"}}}'
+new_doc TM-1 "$TIME_DOC"
+{
+  # stage 1: model, a tool, model, a 10 minute wait, model
+  tx_user 2026-01-01T00:00:00Z
+  tx_line 2026-01-01T00:01:00Z m1 r1 1 1 0 0
+  tx_call 2026-01-01T00:01:10Z m2 t1 Bash
+  tx_result 2026-01-01T00:03:10Z t1
+  tx_line 2026-01-01T00:03:40Z m3 r3 1 1 0 0
+  tx_user 2026-01-01T00:13:40Z
+  tx_line 2026-01-01T00:14:00Z m4 r4 1 1 0 0
+  # stage 5: two parallel tools, a question to the dev, a subagent launch
+  tx_user 2026-01-01T00:21:00Z
+  tx_call 2026-01-01T00:21:10Z m5 t2 Bash
+  tx_call 2026-01-01T00:21:10Z m5 t3 Bash
+  tx_result 2026-01-01T00:22:10Z t2
+  tx_result 2026-01-01T00:22:40Z t3
+  tx_call 2026-01-01T00:23:00Z m6 q1 AskUserQuestion
+  tx_result 2026-01-01T00:24:00Z q1
+  tx_call 2026-01-01T00:24:10Z m7 a1 Agent
+  tx_result 2026-01-01T00:26:10Z a1
+  # after the close: never measured
+  tx_user 2026-01-01T00:39:00Z
+  tx_line 2026-01-01T00:40:00Z m8 r8 1 1 0 0
+  # unusable timestamps: ignored by the times, never a crash
+  printf '{"type":"user","message":{"content":"hi"}}\n{"type":"user","timestamp":"soon","message":{"content":[null,"x",{"type":"tool_result"}]}}\n'
+} | tx_put proj/tm-1.jsonl
+{
+  tx_user 2026-01-01T00:21:20Z
+  tx_line 2026-01-01T00:21:50Z s1 rs1 1 1 0 0
+} | tx_put proj/tm-1/subagents/agent-a.jsonl
+REC="$(cost_run record TM-1)"
+assert_eq "cost time: a stage splits wall into active, model, tools and waiting; a gap over 5 minutes is waiting" \
+  '[1200,240,120,120,960,null]' "$(rec_field ".by_stage[\"1\"] | $TIME_FIELDS")"
+assert_eq "cost time: parallel calls and subagent work count once; dev questions and agent launches are not tool time" \
+  '[600,310,70,90,290,null]' "$(rec_field ".by_stage[\"5\"] | $TIME_FIELDS")"
+assert_eq "cost time: the ticket carries the same fields, up to its close" \
+  '[1800,550,190,210,1250,null]' "$(rec_field "$TIME_FIELDS")"
+assert_eq "cost time: a window with no events is null with a reason, never 0" \
+  '[0,null,null,null,null,"no transcript events in this window"]' "$(rec_field ".by_stage[\"2\"] | $TIME_FIELDS")"
+
+assert_eq "cost time: unusable timestamps and malformed blocks keep the record known" '"known"' "$(rec_field '.status')"
+
+if [ -x /usr/bin/jq ]; then
+  mkdir -p "$COST_ROOT/sysjq" && ln -sf /usr/bin/jq "$COST_ROOT/sysjq/jq"
+  assert_eq "cost time: the system jq measures the same times" \
+    "$(rec_field "[($TIME_FIELDS), (.by_stage | map_values($TIME_FIELDS))]")" \
+    "$(PATH="$COST_ROOT/sysjq:$PATH" cost_run record TM-1 | jq -c "[($TIME_FIELDS), (.by_stage | map_values($TIME_FIELDS))]")"
+fi
+
+# the write-back documented in lib/state.md, on a closed ticket whose stored cost has no time fields
+jq '.cost = {status:"known",total_usd:1,by_stage:{"1":{usd:1},"2":{usd:0},"5":{usd:0}}}' .doer/tickets/TM-1/metadata.json > tm.json && mv tm.json .doer/tickets/TM-1/metadata.json
+WRITE_BACK="$(awk '/^<!-- cost-time-backfill -->/{found=1;next} found && /^```/{if(inside)exit;inside=1;next} inside' "$REPO_ROOT/lib/state.md")"
+(unset CLAUDE_CODE_SESSION_ID; PATH="$REPO_ROOT/lib/helpers:$PATH"; ID=TM-1; eval "$WRITE_BACK") > /dev/null 2>&1
+assert_eq "cost time: the documented write-back fills a closed ticket and leaves its dollars and sessions alone" \
+  '[550,120,1,1,1]' \
+  "$(ticket_jq TM-1 '[.cost.active_seconds, .cost.by_stage["1"].tool_seconds, .cost.total_usd, .cost.by_stage["1"].usd, (.cost_sessions | length)]')"
+assert_eq "cost time: summary prints each stage's times in minutes" \
+  "20 min wall, 4 active (model 2, tools 2)|0 min wall, active n/a|10 min wall, 5 active (model 1, tools 2)" \
+  "$(cost_run summary TM-1 | sed -n 's/^stage [0-9]*: [^,]*, \(.*\), inherited.*/\1/p' | paste -sd '|' -)"
+
+new_doc TM-3 '{"skill_version":"7.33.0","status":"complete","created_at":"2026-01-01T00:00:00Z","cost_sessions":[{"id":"tm-3","ts":"2026-01-01T00:00:00Z","usd":null}],"stages":{"1":{"status":"complete","completed_at":"2026-01-01T00:01:00Z"},"5":{"status":"complete","completed_at":"2026-01-01T00:02:00Z"}}}'
+{ tx_user 2026-01-01T00:00:00Z; tx_line 2026-01-01T00:02:00Z x1 rx1 1 1 0 0; } | tx_put proj/tm-3.jsonl
+REC="$(cost_run record TM-3)"
+assert_eq "cost time: a span that crosses a stage close is split at the close" \
+  '[[60,60],[60,60]]' "$(rec_field '[.by_stage["1", "5"] | [.active_seconds, .model_seconds]]')"
+
+new_doc TM-2 "$(printf '%s' "$TIME_DOC" | jq -c '.cost_sessions += [{id:"tm-gone",ts:"2026-01-01T00:00:00Z",usd:null}]')"
+REC="$(cost_run record TM-2)"
+assert_eq "cost time: a missing transcript leaves ticket and stage times null with that reason" \
+  '[[1800,null,null,null,null,"no transcript found for tm-gone"],[1200,null,null,null,null,"no transcript found for tm-gone"]]' \
+  "$(rec_field "[($TIME_FIELDS), (.by_stage[\"1\"] | $TIME_FIELDS)]")"
 
 unset CLAUDE_CODE_SESSION_ID COST_STATUSLINE_CACHE_DIR COST_MULTI_INSTANCE_DIR COST_PROJECTS_DIR COST_RATES_FILE MV_LOG
 cd "$JIRA_PROJECT_DIR" || exit 1

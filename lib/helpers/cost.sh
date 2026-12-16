@@ -72,7 +72,7 @@ DAILY_HIT='if type == "object" and has($id) then (.[$id] | if type == "number" a
 SNAPSHOT_HIT='if type == "object" and .sessionId == $id then (.sessionCostUsd | if type == "number" and . >= 0 then . else null end) else empty end'
 BEST_VALUE='map(select(. != null)) | if length == 0 then null else max end'
 SAMPLE_OBJECT='{id: $id, ts: $ts, usd: $usd}'
-UNKNOWN_RECORD='{status: "unknown", total_usd: null, reason: $reason, scope: $scope, input_tokens: null, output_tokens: null, cache_read_tokens: null, cache_creation_tokens: null, sessions: [], by_stage: null, by_stage_reason: $reason, unassigned_usd: null, wall_seconds: null, recorded_at: $ts}'
+UNKNOWN_RECORD='{status: "unknown", total_usd: null, reason: $reason, scope: $scope, input_tokens: null, output_tokens: null, cache_read_tokens: null, cache_creation_tokens: null, sessions: [], by_stage: null, by_stage_reason: $reason, unassigned_usd: null, wall_seconds: null, active_seconds: null, model_seconds: null, tool_seconds: null, waiting_seconds: null, time_reason: $reason, recorded_at: $ts}'
 ENTER_STATE='if (.cost_sessions | type) != "array" then "untracked" elif any(.cost_sessions[]?; type == "object" and .id == $id) then "registered" else "missing" end'
 SESSION_IDS='try ([.cost_sessions[]? | select(type == "object") | .id | select(type == "string")] | .[]) catch empty'
 ONE_OBJECT='length == 1 and (.[0] | type == "object")'
@@ -89,7 +89,15 @@ TRANSCRIPT_SESSION='{sid: $sid, found: true, files: ., paths: $ARGS.positional}'
 TRANSCRIPT_EVENTS='def amount: if type == "number" then . else 0 end;
 [split("\n")[] | fromjson? | select(type == "object")
   | {type, subtype, uuid, timestamp, requestId, isSidechain, compactMetadata,
-     message: (.message | if type == "object" then {id, model, usage} else null end)}] as $lines
+     message: (.message | if type == "object" then {id, model, usage,
+       blocks: (.content | if type == "array" then [.[] | objects | {type, id, name, tool_use_id}] else [] end)} else null end)}] as $lines
+# Time: only user and assistant lines are conversation events (a system note written while
+# nobody is there would split a real wait).
+| [$lines[] | select(.type == "user" or .type == "assistant")] as $talk
+# A subagent launch is measured by its own file; a question to the dev is waiting, not a tool.
+| ([$talk[] | select(.type == "assistant") | .timestamp as $at | (.message.blocks // [])[]
+    | select(.type == "tool_use" and (.id | type) == "string" and (.name as $name | ["Agent", "Task", "AskUserQuestion", "ExitPlanMode"] | any(.[]; . == $name) | not))
+    | {key: .id, value: $at}] | from_entries) as $calls
 | ($lines | to_entries) as $all
 | {events: [$all[] | select(.value.type == "assistant" and (.value.message | type) == "object" and (.value.message.usage | type) == "object")
       | .value as $line | $line.message.usage as $usage
@@ -112,7 +120,14 @@ TRANSCRIPT_EVENTS='def amount: if type == "number" then . else 0 end;
          side: ($under_subagents or $boundary.isSidechain == true),
          ts: $boundary.timestamp, pre: ($boundary.compactMetadata.preTokens | amount), post: ($boundary.compactMetadata.postTokens | amount),
          model: $previous.value.message.model, prev_ts: $previous.value.timestamp,
-         prev_1h: ($previous.value.message.usage.cache_creation | if type == "object" then (.ephemeral_1h_input_tokens | amount) else 0 end)}]}'
+         prev_1h: ($previous.value.message.usage.cache_creation | if type == "object" then (.ephemeral_1h_input_tokens | amount) else 0 end)}],
+   ticks: [$talk[].timestamp],
+   # From the line before each answer, in the same thread, to the answer.
+   model_spans: [(true, false) as $side | [$talk[] | select((.isSidechain == true) == $side)] as $thread
+      | range(1; $thread | length) as $i | select($thread[$i].type == "assistant" and $thread[$i].message.model != "<synthetic>")
+      | [$thread[$i - 1].timestamp, $thread[$i].timestamp]],
+   tool_spans: [$talk[] | select(.type == "user") | .timestamp as $at | (.message.blocks // [])[]
+      | select(.type == "tool_result" and (.tool_use_id | type) == "string") | .tool_use_id as $id | select($calls | has($id)) | [$calls[$id], $at]]}'
 # jq-compat:end
 
 # jq-compat:begin epoch
@@ -184,6 +199,25 @@ def usd_sum: [.[] | .usd | select(. != null)] | add // 0;
 def real_main: (.side | not) and (.i + .o + .cr + .c5 + .c1) > 0 and .model != "<synthetic>";
 def context: .i + .cr + .c5 + .c1;
 
+# Seconds of (lo, hi] covered by the [from, to] spans; overlapping spans count once.
+def covered($lo; $hi):
+  reduce (sort[]) as $span ({total: 0, upto: $lo};
+    ([$span[0], .upto] | max) as $from | ([$span[1], $hi] | min) as $to
+    | {total: (.total + ([$to - $from, 0] | max)), upto: ([.upto, $to] | max)})
+  | .total | floor;
+# A span with an unreadable end is dropped.
+def parsed: [.[] | [(.[0] | epoch), (.[1] | epoch)] | select(.[0] != null and .[1] != null)];
+# A time that cannot be measured is null with its reason, never 0.
+def times($time; $lo; $hi; $wall; $why):
+  (if $why != null then $why
+   elif $hi <= $lo or ($time.ticks | length) == 0 or $hi <= $time.ticks[0] or $lo >= $time.ticks[-1] then "no transcript events in this window"
+   else null end) as $reason
+  | if $reason != null then {active_seconds: null, model_seconds: null, tool_seconds: null, waiting_seconds: null, time_reason: $reason}
+    else ($time.active | covered($lo; $hi)) as $active
+      | {active_seconds: $active, model_seconds: ($time.model | covered($lo; $hi)), tool_seconds: ($time.tools | covered($lo; $hi)),
+         waiting_seconds: ($wall - $active), time_reason: null}
+    end;
+
 . as $doc
 | ($doc.skill_version // "" | tostring | split(".") | map(tonumber? // 0)) as $version
 | ($doc | cost_merge($sample)) as $merged
@@ -199,8 +233,17 @@ def context: .i + .cr + .c5 + .c1;
    elif ($sessions | length) == 0 then ["no sessions registered"]
    else
      [$sessions[] | select((($by_sid[.id] // {found: false}).found) != true) | "no transcript found for \(.id)"]
-     + (if $table_ok then [] else ["rate table unreadable or malformed"] end)
-   end) as $reasons
+   end) as $time_reasons
+# A rate table problem hides the dollars, not the times.
+| ($time_reasons + (if $table_ok or ($sessions | length) == 0 then [] else ["rate table unreadable or malformed"] end)) as $reasons
+| (if ($time_reasons | length) > 0 then ($time_reasons | join("; ")) else null end) as $time_why
+# A gap of more than 5 minutes between two events is waiting (not the cache threshold of the rates).
+| ([$transcripts[] | .files[]? ]) as $time_files
+| ([$time_files[].ticks[] | epoch | select(. != null)] | sort) as $ticks
+| {ticks: $ticks,
+   active: [range(1; $ticks | length) as $i | [$ticks[$i - 1], $ticks[$i]] | select(.[1] - .[0] <= 5 * 60)],
+   model: ([$time_files[].model_spans[]] | parsed),
+   tools: ([$time_files[].tool_spans[]] | parsed)} as $time
 # Registration order (the closing session last), then file order, is the pool order; the
 # same message in several files or sessions counts once, at its largest output, attributed
 # to the earliest occurrence.
@@ -270,7 +313,8 @@ def context: .i + .cr + .c5 + .c1;
                  | ($compactions_at | map(select(in_window($window)))) as $compactions_in_stage
                  | ($in_stage | map(select(.counted)) | group_by(.sid) | map(sort_by([.t, .pool_pos]) | {first: .[0].ctx, last: .[-1].ctx})) as $per_session
                  | {key: $window.key,
-                    value: {wall_seconds: ([$window.hi - $window.lo, 0] | max | floor),
+                    value: (([$window.hi - $window.lo, 0] | max | floor) as $stage_wall
+                           | {wall_seconds: $stage_wall} + times($time; $window.lo; $window.hi; $stage_wall; $time_why) + {
                             requests: ($in_stage | map(select(.counted)) | length),
                             context_entry: (if ($per_session | length) == 1 then $per_session[0].first else null end),
                             context_exit: (if ($per_session | length) == 1 then $per_session[0].last else null end),
@@ -281,7 +325,7 @@ def context: .i + .cr + .c5 + .c1;
                             input_tokens: ($in_stage | total(.i)), output_tokens: ($in_stage | total(.o)), cache_read_tokens: ($in_stage | total(.cr)), cache_creation_tokens: ($in_stage | total(.c5) + total(.c1)),
                             usd: (if ($reasons | length) > 0 then null else ($in_stage | usd_sum) end),
                             compaction_usd: (if ($reasons | length) > 0 then null else ($compactions_in_stage | usd_sum) end),
-                            unpriced_models: (([$in_stage[] | .flags[]] + [$compactions_in_stage[] | .flag // empty]) | unique)}}) | from_entries),
+                            unpriced_models: (([$in_stage[] | .flags[]] + [$compactions_in_stage[] | .flag // empty]) | unique)})}) | from_entries),
               reason: null,
               unassigned: (if ($reasons | length) > 0 then null else (($priced_at | outside_all($windows) | usd_sum) + ($compactions_at | outside_all($windows) | usd_sum)) end)}
          end
@@ -291,9 +335,10 @@ def context: .i + .cr + .c5 + .c1;
 | (($doc.stages | if type == "object" then .["5"] else null end) | if type == "object" then (.completed_at | epoch) else null end) as $stage5_end
 | (($doc.created_at | epoch) as $created | ($stage5_end // $now_epoch) as $end
    | if $created == null or $end == null or $end < $created then null else ($end - $created | floor) end) as $wall
-| {
-    wall_seconds: $wall,
-    status: (if ($reasons | length) > 0 then "unknown" elif ($unpriced | length) > 0 then "partial" else "known" end),
+| (($doc.created_at | epoch) as $created
+   | times($time; $created // 0; ($created // 0) + ($wall // 0); $wall; $time_why // (if $wall == null then "ticket wall time unknown" else null end))) as $ticket_times
+| {wall_seconds: $wall} + $ticket_times + {
+    status:(if ($reasons | length) > 0 then "unknown" elif ($unpriced | length) > 0 then "partial" else "known" end),
     total_usd: (if ($reasons | length) > 0 then null else (([$priced[] | .usd | select(. != null)] | add // 0) + $compaction_usd) end),
     reason: (if ($reasons | length) > 0 then ($reasons | join("; ")) elif ($unpriced | length) > 0 then "not priced: \($unpriced | join(", "))" else null end),
     scope: $scope,
@@ -332,6 +377,9 @@ def context: .i + .cr + .c5 + .c1;
 SUMMARY_PROGRAM='def usd: if type == "number" then (. * 100 | round) as $cents | ($cents % 100 | tostring) as $rest
     | "$\($cents / 100 | floor).\(if ($rest | length) == 1 then "0" + $rest else $rest end)" else "n/a" end;
 def millions: if type == "number" then (. / 100000 | round) as $tenths | "\($tenths / 10 | floor).\($tenths % 10)M" else "n/a" end;
+def minutes: if type == "number" then (. / 60 | round | tostring) else "n/a" end;
+def times: (if (.wall_seconds | type) == "number" then "\(.wall_seconds | minutes) min wall" else "wall n/a" end) + ", "
+  + (if (.active_seconds | type) == "number" then "\(.active_seconds | minutes) active (model \(.model_seconds | minutes), tools \(.tool_seconds | minutes))" else "active n/a" end);
 if length != 1 then "cost: ticket file is not a single JSON document" else
   first as $doc
   | ($doc | if type == "object" then .cost else null end) as $cost
@@ -344,7 +392,7 @@ if length != 1 then "cost: ticket file is not a single JSON document" else
       (if ($cost.by_stage | type) == "object" then
         ($cost.by_stage | to_entries | sort_by(.key | tonumber? // 0)[]
           | .key as $stage | (.value | if type == "object" then . else {} end) as $row
-          | "stage \($stage): \($row.usd | usd), inherited \($row.inherited_cache_read_tokens | millions), own \($row.own_cache_read_tokens | millions) cache read, own cache read \($row.own_cache_read_usd | usd)")
+          | "stage \($stage): \($row.usd | usd), \($row | times), inherited \($row.inherited_cache_read_tokens | millions), own \($row.own_cache_read_tokens | millions) cache read, own cache read \($row.own_cache_read_usd | usd)")
       else empty end)
     end
 end'

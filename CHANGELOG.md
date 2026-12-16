@@ -2,6 +2,12 @@
 
 All notable changes to the Doer Work Kit. Follows SemVer. History for 1.x through 6.9.0 is archived at [`docs/CHANGELOG-archive-6x.md`](./docs/CHANGELOG-archive-6x.md).
 
+## 7.33.0
+
+### Added
+
+- **The cost record measures time, not only cost (DOER-16).** Each stage and the ticket carry `active_seconds`, `model_seconds`, `tool_seconds` and `waiting_seconds` next to `wall_seconds`, read from the session transcripts (a gap over 5 minutes is waiting). `cost.sh summary` prints them per stage, for example `44 min wall, 31 active (model 12, tools 19)`. A time that cannot be measured is null with `time_reason`, never 0. Running `cost.sh record` again fills them for tickets closed earlier (`lib/state.md` has the write-back).
+
 ## 7.32.0
 
 ### Added

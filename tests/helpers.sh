@@ -1744,8 +1744,10 @@ assert_eq "pre-review: ... and exits 1" "1" "$PRE_EXIT"
 WT_DETAIL="$(printf '%s' "$PRE_OUT" | jq -r '[.blockers[] | select(.kind == "weakened-tests")][0].detail')"
 assert_eq "pre-review: BLOCKER detail format is '<kind> <file>:<line> <text>'" "yes" \
   "$(printf '%s' "$WT_DETAIL" | grep -qF 'removed-assertion FooTest.kt:3 assertTrue(result)' && echo yes)"
+# Built outside the "$(...)" below: macOS bash 3.2 mangles these nested quotes inside it.
+WT_WANT='"${CLAUDE_PLUGIN_ROOT}/lib/helpers/metadata.sh" write WTP-2 '"'"'.test_weakening_justifications = ((.test_weakening_justifications // []) + [{path: $p, line_text: $t, reason: $r}])'"'"' --arg p '"'"'FooTest.kt'"'"' --arg t '"'"'assertTrue(result)'"'"' --arg r '
 assert_eq "pre-review: BLOCKER detail carries the exact metadata.sh write registration command" "yes" \
-  "$(printf '%s' "$WT_DETAIL" | grep -qF '"${CLAUDE_PLUGIN_ROOT}/lib/helpers/metadata.sh" write WTP-2 '"'"'.test_weakening_justifications = ((.test_weakening_justifications // []) + [{path: $p, line_text: $t, reason: $r}])'"'"' --arg p '"'"'FooTest.kt'"'"' --arg t '"'"'assertTrue(result)'"'"' --arg r ' && echo yes)"
+  "$(printf '%s' "$WT_DETAIL" | grep -qF -- "$WT_WANT" && echo yes)"
 assert_eq "pre-review: BLOCKER detail also offers the batched --argjson j form" "yes" \
   "$(printf '%s' "$WT_DETAIL" | grep -qF -- '--argjson j' && echo yes)"
 
@@ -1881,7 +1883,9 @@ for WT_NEEDLE in 'assertEquals("a", b)' "expect(x).toBe('y')" "expect(s).toBe('\
   WT_DETAIL="$(printf '%s' "$PRE_OUT" | jq -r --arg t "$WT_NEEDLE" \
     '[.blockers[] | select(.kind == "weakened-tests" and (.detail | contains($t)))][0].detail')"
   WT_CMD='"${CLAUDE_PLUGIN_ROOT}'"${WT_DETAIL#*'"${CLAUDE_PLUGIN_ROOT}'}"
-  WT_CMD="${WT_CMD//\'<why>\'/\'don\'\\\'\'t\'}"
+  # The replacement goes through a variable: bash 3.2 keeps the backslashes of an escaped literal.
+  WT_REASON="'don'\\''t'"
+  WT_CMD="${WT_CMD//\'<why>\'/$WT_REASON}"
   CLAUDE_PLUGIN_ROOT="$WT_PLUGIN" bash -c "$WT_CMD" >/dev/null 2>&1
   assert_eq "command safety: the printed command runs verbatim for $WT_NEEDLE" "0" "$?"
 done
