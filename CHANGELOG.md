@@ -2,6 +2,12 @@
 
 All notable changes to the Doer Work Kit. Follows SemVer. History for 1.x through 6.9.0 is archived at [`docs/CHANGELOG-archive-6x.md`](./docs/CHANGELOG-archive-6x.md).
 
+## 7.38.0
+
+### Added
+
+- **Shadow scorecard (DOER-22).** `shadow-report.py [--outcomes FILE] REPO_DIR...` reads the shadow records of every repo it is given (`stages.4.shadow`, and a shadow `device_verification` of a bugfix ticket) and prints per repo and in total: tickets, runtime ACs, PASS, FAIL, NOT_EXERCISED, median time, cost per ticket, false PASS and false FAIL against an outcomes file, and whether the repo's `shadow_exit` thresholds are met.
+
 ## 7.37.0
 
 ### Added

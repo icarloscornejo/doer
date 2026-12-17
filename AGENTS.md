@@ -42,6 +42,7 @@ doer/
 |     |- dream.py                       # nightly dream, runner half: reads the day, calls claude -p without tools, hands a night to dream_state.py
 |     |- dream_state.py                 # nightly dream, state half: merges a night and publishes branch dream/<date> (precheck/apply)
 |     |- har.py, ac-graph.py            # HAR/Charles helpers; Stage 1 AC-graph (validate/merge/split/render-table)
+|     |- shadow-report.py               # shadow scorecard: counts, false PASS/FAIL and the exit criterion over the device tester's shadow records (docs/commands.md)
 |     |- regression.py                  # regression set: freeze cases from closed tickets, run them through Doer, report two runs (docs/regression.md, regression/cases/)
 |- hooks/                              # PreToolUse guards (see hooks/hooks.json)
 |  |- git-commit-no-verify-guard.sh

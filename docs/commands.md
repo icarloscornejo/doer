@@ -77,6 +77,29 @@ To update the plugin: `/plugins` panel, `wk`, Update now; or
   injected logs, must not). The redacted result is `device_verification` in `bugfix.json`
   (`PASS`, `FAIL`, `UNCLEAR`, `UNAVAILABLE`, both flags, time, cost). A FAIL returns to
   Stage 5, an unclear result is a question, and `device_tester_shadow: true` only records it.
+- **Shadow scorecard**: `lib/helpers/shadow-report.py [--outcomes FILE] REPO_DIR...` prints one
+  JSON report, per repo (keyed by folder name) and `total`, from the shadow records under
+  `<repo>/.doer/tickets/*`: `stages.4.shadow` (also on a ticket still open) and a shadow
+  `device_verification` of a bugfix ticket (`bugfix.json`, else `device-verification.json`).
+  Counts: `tickets`, `not_ok` (the tester was unavailable or failed), `runtime_acs`, `PASS`,
+  `FAIL`, `NOT_EXERCISED`, `median_seconds` and `cost_per_ticket` (ok records only; a bugfix
+  record adds its two runs), `outcomes_checked`, `false_pass`, `false_fail`, `skipped` (unreadable
+  files). A Stage 4 verdict follows the `combine` rule: ACs come from `ac.in_scope`, a missing
+  verdict or a PASS without evidence is NOT_EXERCISED. A bugfix record is one `AC-1`; UNCLEAR
+  counts as NOT_EXERCISED on purpose.
+  The outcomes file has one JSON line per ticket and AC, filled by the orchestrator from later
+  bugs and device checks: `{"ticket": "<ID>", "ac": "AC-1", "correct": "PASS|FAIL"[, "repo": "<folder>"]}`
+  (what the AC really did; the last line for a ticket and AC wins). A PASS verdict whose `correct`
+  is FAIL is a false PASS, a FAIL whose `correct` is PASS a false FAIL; only PASS and FAIL verdicts
+  are checked. `unmatched_outcomes` and `bad_outcomes` count the lines that matched nothing or did
+  not parse.
+  The criterion is `criterion: {met, failed, thresholds}` per repo, from `shadow_exit` in the
+  repo's `.doer/config.json`; `total` uses the defaults (placeholders until DOER-23 sets them):
+  `min_tickets` 10, `min_runtime_acs` 30, `min_outcomes` 10, `max_false_pass` 0, `max_false_fail` 2,
+  `max_not_exercised_pct` 30 (of `runtime_acs`), `max_not_ok_pct` 30 (of `tickets`). Without an
+  outcomes file `min_outcomes` fails, so the criterion is never met blind. Exit 0 whatever the
+  criterion says; exit 2 for a missing folder or outcomes file, two repos with one folder name, or a
+  malformed config or threshold.
 - **Stage 5** validates assumptions, captures lessons into the global pool,
   checks docs, and delivers a copy-paste commit message and PR description
   (with optional auto-squash).

@@ -639,6 +639,10 @@ fi
 # shellcheck source=lib/device-tester-tests.sh
 . "${REPO_ROOT}/tests/lib/device-tester-tests.sh"
 
+# --- DOER-22 shadow scorecard: shadow-report.py (own file, same sourcing model) ---
+# shellcheck source=lib/shadow-report-tests.sh
+. "${REPO_ROOT}/tests/lib/shadow-report-tests.sh"
+
 # --- lessons.sh prune ---
 LESSONS_TEST_DIR="$TMPDIR_TEST/lessons"
 mkdir -p "$LESSONS_TEST_DIR"
