@@ -146,3 +146,87 @@ dt_write analyzer "$A_PASS"
 jq -n --slurpfile c combined.json '{rationale:$c[0].rationale}' > payload.json
 "$METADATA_SH" write DT-1 '.stages["4"] += {status:"complete", completed_at:"2026-12-02T00:00:00Z", ac_verdicts:$c[0].ac_verdicts, evidence:$c[0].evidence, anomalies:$c[0].anomalies, recommendation:$c[0].recommendation, rationale:$c[0].rationale}' --slurpfile c combined.json --require 4:complete > /dev/null 2>&1
 assert_eq "integration: the combined result completes Stage 4 through the required-fields check" "0|complete|APPROVE" "$?|$(dt_state '.stages["4"] | "\(.status)|\(.recommendation)"' | tr -d '"')"
+
+# =====================================================================
+# DOER-21: bugfix Stage 6 calls the device tester, with shadow mode
+# (device-tester.sh verify: fails before, passes after, FAIL, unclear, shadow)
+# =====================================================================
+# dv_new <name>: a git repo with a base commit and a fix commit and bug ticket DV-1 with its signals;
+# the fake tester answers per phase from response-before.json and response-after.json.
+dv_answer() { # dv_answer <phase> <verdict> <evidence>
+  jq -n --arg v "$2" --arg e "$3" '{verdicts:{"AC-1":$v}, evidence:{"AC-1":$e}, logs:"", cost_usd:0.1}' > "$DV_DIR/fake/response-$1.json"
+}
+dv_new() {
+  DV_DIR="$DT_ROOT/$1"
+  rm -rf "$DV_DIR"; mkdir -p "$DV_DIR/.doer/tickets/DV-1" "$DV_DIR/fake"
+  cd "$DV_DIR" || exit 1
+  git init -q . && git config user.email t@example.com && git config user.name t
+  echo base > app.txt && git add app.txt && git commit -q -m base && DV_BASE="$(git rev-parse HEAD)"
+  echo fix > app.txt && git commit -q -am fix
+  jq -n '{ticket_id:"DV-1", status:"in_progress", no_pr:true, runtime_build_command:"make run",
+    signals:{repro:["1- open the cart","2- tap pay"], expected:"the order is placed", actual:"the app freezes", env:"qa"},
+    stages:{"6":"pending"}}' > .doer/tickets/DV-1/bugfix.json
+  printf '%s\n' "device_tester: $REPO_ROOT/tests/lib/fake-tester.sh" > .doer/tickets/DV-1/run-rules.md
+  export FAKE_TESTER_DIR="$DV_DIR/fake" FAKE_TESTER_MODE=ok
+  unset FAKE_TESTER_MODE_BEFORE
+  dv_answer before FAIL "PROTOLOG - froze"; dv_answer after PASS "PROTOLOG - order placed"
+}
+dv_verify() { DV_OUT="$("$DT_SH" verify DV-1 --base "$DV_BASE" "$@" 2>/dev/null)"; DV_RC=$?; }
+dv_summary() { printf '%s' "$DV_OUT" | jq -r '.outcome + "|" + .next'; }
+dv_field() { jq -r "$1" "$DV_DIR/.doer/tickets/DV-1/device-verification.json"; }
+
+dv_new pass
+dv_verify
+assert_eq "verify: fails before and passes after is PASS and delivers" "0|PASS|deliver|null" "$DV_RC|$(printf '%s' "$DV_OUT" | jq -r '"\(.outcome)|\(.next)|\(.question)"')"
+assert_eq "verify: the record holds the flags, both verdicts and the summed cost" "true|true|true|FAIL|PASS|0.2" "$(dv_field '[.base_build, .fails_before, .passes_after, .verdicts.before, .verdicts.after, .cost_usd] | map(tostring) | join("|")')"
+assert_eq "verify: the AC is built from the signals" "true" "$(jq -r '.acs[0] | contains("qa") and contains("tap pay") and contains("the order is placed") and contains("the app freezes")' fake/request.json)"
+assert_eq "verify: the fix build runs in the checkout and the base build in a worktree of the base commit" "$DV_DIR|fix|base" "$(cat fake/cwd-after.txt)|$(cat fake/seen-after.txt)|$(cat fake/seen-before.txt)"
+assert_eq "verify: no worktree is left behind" "1" "$(git worktree list | wc -l | tr -d ' ')"
+assert_eq "verify: the record carries a time and a one-line summary" "true" "$(dv_field '(.seconds | type) == "number" and (.summary | length) > 0 and (.summary | contains("\n") | not)')"
+
+dv_new fail
+dv_answer after FAIL "PROTOLOG - still froze"
+dv_verify
+assert_eq "verify: FAIL on the fix build stops delivery and returns to build with the evidence" "FAIL|return_to_build|false|PROTOLOG - still froze" "$(dv_summary)|$(dv_field '.passes_after')|$(dv_field '.evidence.after')"
+
+dv_new not-reproduced
+dv_answer before PASS "PROTOLOG - fine on base"
+dv_verify
+assert_eq "verify: a bug not seen on the base build is UNCLEAR and asks, never PASS" "UNCLEAR|ask|false" "$(dv_summary)|$(dv_field '.fails_before')"
+dv_new not-exercised
+dv_answer after NOT_EXERCISED ""
+dv_verify
+assert_eq "verify: NOT_EXERCISED on the fix build is UNCLEAR and asks" "UNCLEAR|ask" "$(dv_summary)"
+dv_new pass-no-evidence
+dv_answer after PASS "  "
+dv_verify
+assert_eq "verify: a PASS without evidence is UNCLEAR" "UNCLEAR" "$(printf '%s' "$DV_OUT" | jq -r '.outcome')"
+
+dv_new no-base-build
+export FAKE_TESTER_MODE_BEFORE=exit2
+dv_verify
+assert_eq "verify: a base build that cannot run checks only the fix and says so" "PASS|deliver|false|null|true" "$(dv_summary)|$(dv_field '[.base_build, .fails_before, (.note | test("only the fix"))] | map(tostring) | join("|")')"
+
+dv_new unavailable
+export FAKE_TESTER_MODE=exit2
+dv_verify
+assert_eq "verify: attended, a tester that cannot run falls back to the dev" "UNAVAILABLE|manual" "$(dv_summary)"
+printf '%s\n' 'unattended: true' >> .doer/tickets/DV-1/run-rules.md
+dv_verify
+assert_eq "verify: unattended, a tester that cannot run is a question stop" "UNAVAILABLE|ask|string" "$(dv_summary)|$(printf '%s' "$DV_OUT" | jq -r '.question | type')"
+
+dv_new shadow
+dv_answer after FAIL "PROTOLOG - froze"
+dv_verify --shadow
+assert_eq "verify: shadow records the result and blocks nothing, even on FAIL" "FAIL|deliver|true" "$(dv_summary)|$(dv_field '.shadow')"
+
+dv_new redaction
+dv_answer after PASS "PROTOLOG - ok token=abc123 mail me@example.com"
+dv_verify
+assert_eq "verify: the stored record is redacted" "0" "$(grep -c -e abc123 -e me@example.com .doer/tickets/DV-1/device-verification.json | tr -d ' ')"
+
+# AC-7 integration: one sample bug end to end with the fake tester, a real git worktree and the real bugfix.json write.
+dv_new integration
+dv_verify
+"$METADATA_SH" write DV-1 '.device_verification = $dv[0] | .stages["6"] = "complete"' --slurpfile dv .doer/tickets/DV-1/device-verification.json --file bugfix.json > /dev/null; DV_RC=$?
+assert_eq "integration: the record lands in bugfix.json in one write" "0|PASS|complete" "$DV_RC|$(jq -r '.device_verification.outcome' .doer/tickets/DV-1/bugfix.json)|$(jq -r '.stages["6"]' .doer/tickets/DV-1/bugfix.json)"

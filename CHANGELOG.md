@@ -2,6 +2,12 @@
 
 All notable changes to the Doer Work Kit. Follows SemVer. History for 1.x through 6.9.0 is archived at [`docs/CHANGELOG-archive-6x.md`](./docs/CHANGELOG-archive-6x.md).
 
+## 7.37.0
+
+### Added
+
+- **Bugfix Stage 6 calls the device tester (DOER-21).** With `device_tester` set, `device-tester.sh verify` runs the bug as one AC built from the signals, first on the base commit (it must show the bug) then on the fix build (it must not), and stores the redacted `device_verification` in `bugfix.json`. A FAIL returns to Stage 5, an unclear result is a question that an unattended run never self-approves, and `device_tester_shadow: true` records the result and changes nothing for the dev. Replay and protologs cleanups run on every path.
+
 ## 7.36.0
 
 ### Added

@@ -12,7 +12,7 @@ description: >-
   the app's fault (API / CMS / backend / data / env) produces a mini-spike ready
   to post to Jira. Pass --no-pr at start for a branch that merges straight to
   its base branch (no PR description, merge-and-push closing line). Use /wk:doer for planned feature/refactor tickets instead.
-version: 7.36.0
+version: 7.37.0
 user-invocable: true
 allowed-tools: [Read, Write, Edit, Grep, Glob, Bash, AskUserQuestion, WebFetch, EnterPlanMode, ExitPlanMode, Skill, Agent]
 ---
@@ -65,6 +65,8 @@ A deterministic pipeline: **Jira ticket → ordered context → investigation (p
   "entry_points_topic": null,
   "plan": null,
   "replay": null,
+  "runtime_build_command": null,
+  "device_verification": null,
   "no_pr": false,
   "commit_message": null, "pr_description": null,
   "stages": {"0": "pending", "1": "pending", "2": "pending", "3": "pending", "4": "pending", "5": "pending", "6": "pending"},
@@ -75,6 +77,8 @@ A deterministic pipeline: **Jira ticket → ordered context → investigation (p
 `entry_points[]` can arrive pre-populated from `./.doer/entry-points.json` (per-repo store, see `lib/state.md` and Stage 3 Step 2 below), not just from the dev typing them fresh. `entry_points_topic` holds the matched/chosen topic key from that store when applicable (`null` when `entry_points` is `"search"` or came from an ad hoc answer with no stored topic); Stage 5/6 close uses it to offer refining the stored entry.
 
 `replay` is informational only: `null` when Stage 6 never invoked `/wk:replay`, otherwise a short record of what was forced (`{"technique": "network | flags | both", "summary": "<one line>"}`). `/wk:replay` itself never reads or writes this field; it anchors on the repo's own git history (`PRE_REPLAY_SHA`), not on `bugfix.json`, precisely so it keeps working standalone with no ticket at all.
+
+`runtime_build_command` is the command that builds and runs the app on device (asked once in Stage 6, only when a device tester is set). `device_verification` is `null` unless the device tester ran in Stage 6: `{shadow, outcome: PASS|FAIL|UNCLEAR|UNAVAILABLE, base_build, fails_before, passes_after, verdicts, evidence, note, summary, seconds, cost_usd, recorded_at}`, all redacted, written by `device-tester.sh verify` (`docs/commands.md`, "Device tester").
 
 **Rule:** after each stage, update `bugfix.json` in ONE `"${CLAUDE_PLUGIN_ROOT}/lib/helpers/metadata.sh" write "<KEY>" '<filter>' --file bugfix.json` call (`current_stage`, `stages[n]="complete"`, the fields that stage owns, all in the same jq filter). Never `Write`/`Edit` `bugfix.json` directly, and never split one stage's close into two writes: see `lib/state.md`, "Writing metadata.json" (applies equally to `bugfix.json`), for why. Keep it lean; raw text goes to `ticket.md`, network dumps stay as `.har`.
 

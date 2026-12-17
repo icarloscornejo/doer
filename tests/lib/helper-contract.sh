@@ -61,7 +61,7 @@ bounded.sh:run
 stack-detect.sh:detect missing
 jira.sh:detect-token-env extract-keys attachments
 lessons.sh:prune find dir
-device-tester.sh:run combine shadow
+device-tester.sh:run combine shadow verify
 preferences.sh:get-key
 mi-snapshot.py:write question gate cost
 lesson-issue.py:prepare send

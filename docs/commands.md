@@ -71,6 +71,12 @@ To update the plugin: `/plugins` panel, `wk`, Update now; or
   JSON `{verdicts, evidence, logs, recommendation, cost_usd}` (`verdicts` per AC:
   `PASS|FAIL|NOT_EXERCISED`), exit 2 when it cannot run (reason on stderr). Calls live in
   `lib/helpers/device-tester.sh`; the 540 s limit is `DEVICE_TESTER_TIMEOUT`.
+  `/wk:bugfix` Stage 6 uses the same option: `device-tester.sh verify <KEY> --base <ref>`
+  sends one AC built from the bug signals, with a `phase` of `before` (run in a throwaway
+  worktree of the base commit, must show the bug) then `after` (the fix build with the
+  injected logs, must not). The redacted result is `device_verification` in `bugfix.json`
+  (`PASS`, `FAIL`, `UNCLEAR`, `UNAVAILABLE`, both flags, time, cost). A FAIL returns to
+  Stage 5, an unclear result is a question, and `device_tester_shadow: true` only records it.
 - **Stage 5** validates assumptions, captures lessons into the global pool,
   checks docs, and delivers a copy-paste commit message and PR description
   (with optional auto-squash).
