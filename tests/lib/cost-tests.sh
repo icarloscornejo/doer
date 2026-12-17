@@ -37,7 +37,7 @@ sample_usd() { # <sid>
 }
 new_doc() { # <ticket> <json> [init-args...]
   local ticket="$1" json="$2"; shift 2
-  printf '%s' "$json" | "$METADATA_SH" init "$ticket" "$@" > /dev/null 2>&1
+  printf '%s' "$json" | WK_CREATED_AT=keep "$METADATA_SH" init "$ticket" "$@" > /dev/null 2>&1
 }
 cs_state() { # <ticket> [file]: cost_sessions without ts, keys sorted
   jq -cS '[.cost_sessions[]? | del(.ts)]' ".doer/tickets/$1/${2:-metadata.json}" 2>/dev/null
@@ -250,7 +250,7 @@ export CLAUDE_CODE_SESSION_ID=sess-A
 cost_snapshot inst sess-A 5
 printf '{"ticket_id":"I-1"}' | "$METADATA_SH" init I-1 --track-cost > /dev/null 2>&1
 assert_eq "cost init --track-cost: exit 0 and stores the current session with its cost" '[{"id":"sess-A","usd":5}]' "$(cs_state I-1)"
-printf '{"ticket_id":"I-0"}' | "$METADATA_SH" init I-0 > /dev/null 2>&1
+printf '{"ticket_id":"I-0"}' | WK_CREATED_AT=keep "$METADATA_SH" init I-0 > /dev/null 2>&1
 assert_eq "cost init: a plain init has no cost_sessions" "null" "$(ticket_jq I-0 '.cost_sessions')"
 assert_eq "cost init: a plain init output is the input document unchanged" '{"ticket_id":"I-0"}' "$(ticket_jq I-0 '.')"
 printf '{"ticket_id":"I-1b"}' | "$METADATA_SH" init I-1b --file bugfix.json --track-cost > /dev/null 2>&1
@@ -1906,6 +1906,24 @@ REC="$(cost_run record TM-2)"
 assert_eq "cost time: a missing transcript leaves ticket and stage times null with that reason" \
   '[[1800,null,null,null,null,"no transcript found for tm-gone"],[1200,null,null,null,null,"no transcript found for tm-gone"]]' \
   "$(rec_field "[($TIME_FIELDS), (.by_stage[\"1\"] | $TIME_FIELDS)]")"
+
+# --- DOER-18: crosscheck spend in the cost record ---
+cost_case
+git init -q .
+XR="$(basename "$PWD")"
+export COST_CROSSCHECK_METRICS="$COST_ROOT/metrics.jsonl"
+{
+  printf '{"type":"run","repo":"%s","started_at":1796083300,"cost_usd":1.5}\n' "$XR"
+  printf '{"type":"run","repo":"%s","started_at":1700000000,"cost_usd":10}\n' "$XR"
+  printf '{"type":"run","repo":"other","started_at":1796083300,"cost_usd":10}\n'
+  echo 'not json'
+  printf '{"type":"findings","repo":"%s","started_at":1796083300,"cost_usd":10}\n' "$XR"
+} > "$COST_CROSSCHECK_METRICS"
+new_doc XC-1 '{"created_at":"2026-12-01T00:00:00Z"}'
+assert_eq "record: adds the crosscheck spend of this repo since created_at only" "1.5" "$(cost_run record XC-1 | jq -r '.crosscheck_usd')"
+new_doc XC-2 '{"created_at":"not a date"}'
+assert_eq "record: no usable created_at adds no crosscheck spend" "null" "$(cost_run record XC-2 | jq -r '.crosscheck_usd')"
+unset COST_CROSSCHECK_METRICS
 
 unset CLAUDE_CODE_SESSION_ID COST_STATUSLINE_CACHE_DIR COST_MULTI_INSTANCE_DIR COST_PROJECTS_DIR COST_RATES_FILE MV_LOG
 cd "$JIRA_PROJECT_DIR" || exit 1

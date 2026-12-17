@@ -437,6 +437,19 @@ def cmd_render_table(argv):
     return 0
 
 
+def cmd_no_review(argv):
+    """Record that the AC reviewer did not run."""
+    if len(argv) != 1:
+        print("usage: ac-graph.py no-review <ac-draft.json>", file=sys.stderr)
+        return 2
+    with open(argv[0], encoding="utf-8") as handle:
+        draft = json.load(handle)
+    draft["self_review"] = {"ran": False, "reason": "disabled"}
+    with open(argv[0], "w", encoding="utf-8") as handle:
+        json.dump(draft, handle, indent=2, ensure_ascii=False)
+    return 0
+
+
 def main(argv):
     if len(argv) < 2:
         print(__doc__, file=sys.stderr)
@@ -447,6 +460,7 @@ def main(argv):
         "merge": cmd_merge,
         "split": cmd_split,
         "render-table": cmd_render_table,
+        "no-review": cmd_no_review,
     }
     handler = handlers.get(mode)
     if handler is None:

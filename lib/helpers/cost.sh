@@ -371,6 +371,31 @@ def times($time; $lo; $hi; $wall; $why):
   }'
 # jq-compat:end
 
+# jq-compat:begin crosscheck
+# Spend of crosscheck audits run for this repo while the ticket was open. No usable
+# created_at means no window, so nothing is added.
+# shortcut: matched by directory name and time, so a reused checkout counts other tickets' audits
+# run since created_at; narrow to the ticket's session windows when that trips max_usd.
+CROSSCHECK_PROGRAM='($doc[0].created_at | epoch) as $from | ($doc[0].completed_at | epoch) as $to
+  | ([$lines | split("\n")[] | fromjson? | objects
+      | select($from != null and .type == "run" and .repo == $repo and (.cost_usd | type) == "number"
+          and (.started_at | type) == "number" and .started_at >= $from and ($to == null or .started_at <= $to))
+      | .cost_usd] | add // 0) as $spent
+  | if $spent > 0 then .crosscheck_usd = $spent else . end'
+# jq-compat:end
+
+# add_crosscheck <record>: the record, with crosscheck_usd when audits cost something.
+add_crosscheck() {
+  local metrics top
+  metrics="${COST_CROSSCHECK_METRICS:-${CLAUDE_CONFIG_DIR:-$HOME/.claude}/plan-mode-crosscheck/metrics.jsonl}"
+  top="$(git rev-parse --show-toplevel 2>/dev/null)"
+  if [ -n "$top" ] && [ -f "$metrics" ]; then
+    printf '%s' "$1" | jq -c --arg repo "$(basename "$top")" --rawfile lines "$metrics" --slurpfile doc "$TARGET" \
+      "${EPOCH_DEFS}${CROSSCHECK_PROGRAM}" 2>/dev/null && return 0
+  fi
+  printf '%s\n' "$1"
+}
+
 # jq-compat:begin summary
 # Reads the whole file (-s) so trailing garbage or a second document never yields a partial
 # summary. Tenths of millions: a token count over one hundred thousand, rounded.
@@ -688,9 +713,11 @@ record_inner() {
       jq -nc --arg sid "$id" "$NO_TRANSCRIPT"
     fi
   done < <({ jq -r "$SESSION_IDS" "$TARGET" 2>/dev/null; echo "$sid"; } | awk 'NF && !seen[$0]++') > "$WORK/transcripts.json"
-  jq -c --argjson sample "$sample" --arg now "$(now_iso)" --arg scope "$SCOPE_TEXT" \
+  local record
+  record="$(jq -c --argjson sample "$sample" --arg now "$(now_iso)" --arg scope "$SCOPE_TEXT" \
     --argjson rates "$rates_json" \
-    --slurpfile transcripts "$WORK/transcripts.json" "${merge_def}${EPOCH_DEFS}${RECORD_PROGRAM}" "$TARGET"
+    --slurpfile transcripts "$WORK/transcripts.json" "${merge_def}${EPOCH_DEFS}${RECORD_PROGRAM}" "$TARGET")" || return 1
+  add_crosscheck "$record"
 }
 
 cmd_record() {
@@ -712,6 +739,7 @@ case "${1:-}" in
   enter) shift; cmd_enter "$@" ;;
   record) shift; cmd_record "$@" ;;
   unknown) shift; cmd_unknown "$@" ;;
+  epoch-def) printf '%s' "$EPOCH_DEFS" ;; # the date parser, shared with stage-checks.sh budget
   summary) shift; cmd_summary "$@" ;;
   sum) shift; cmd_sum "$@"; exit $? ;; # the status of sum must reach the caller, the last line is exit 0
   floor) shift; cmd_floor "$@" ;;

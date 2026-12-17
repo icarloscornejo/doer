@@ -43,6 +43,12 @@ Test seams: WK_COST_SH (cost.sh), WK_JIRA_SH (jira.sh), WK_NOW (epoch seconds).
   stop <ID> <reason> [--check N] [--error T] [--detail T] [--base R] [--streak-keys k,k]
                                    record the blocker in .stop and comment on Jira when configured.
   recheck <ID>                     clear .stop when its cause no longer holds; exit 1 when it still does.
+  options <ID>                     commit_message, plan_mode, review_skip_lines, lessons, skip_stages,
+                                   skip_by, gate_lock, pre_review_is_gate.
+  review-size <ID> <base>          {"diff_lines","limit","skip"}: skip the Stage 3 reviewer under the limit.
+  transition <ID> <entry|plan|suite|pre-review> [--base R] [--failed k,k] [--missing k,k]
+             [--error T] [--detail T] [--result F]
+                                   recheck, budget, credentials, streak, scope and at most one stop.
 EOF
   exit 2
 }
@@ -54,6 +60,12 @@ CMD="$1"; shift
 TICKET_ID="$1"; shift
 TARGET="./.doer/tickets/${TICKET_ID}/metadata.json"
 HERE="$(cd "$(dirname "$0")" && pwd)"
+# A bugfix ticket keeps its state in bugfix.json: the same checks run on it, and every write names it.
+FILE_FLAG=""
+if [ ! -f "$TARGET" ] && [ -f "./.doer/tickets/${TICKET_ID}/bugfix.json" ]; then
+  TARGET="./.doer/tickets/${TICKET_ID}/bugfix.json"
+  FILE_FLAG="--file bugfix.json"
+fi
 
 # run_with_timeout <seconds> <shell-command-string>
 run_with_timeout() {
@@ -72,14 +84,38 @@ JIRA_SH="${WK_JIRA_SH:-$HERE/jira.sh}"
 CONFIG_FILE="./.doer/config.json"
 RULES_FILE="./.doer/tickets/${TICKET_ID}/run-rules.md"
 UNKNOWN_COST='{"status":"unknown","total_usd":null,"reason":"cost record unavailable","by_stage":null}'
+# What max_usd checks: the transcripts plus the crosscheck audits. An unknown total stays unknown.
+SPENT_DEF='def spent: if (.total_usd | type) == "number" then .total_usd + (.crosscheck_usd // 0) else null end;'
 
 need_ticket() { # prints the reason on stderr and returns 2 when there is no ticket file
   [ -f "$TARGET" ] || { echo "stage-checks.sh: $TARGET does not exist" >&2; return 2; }
 }
 
-# UTC ISO 8601 to epoch seconds (GNU date, then BSD date); empty when it does not parse.
+# ISO 8601 (offsets and fractions included) to epoch seconds, with the parser of cost.sh; empty
+# when it does not parse. Never through COST_SH: a test stub prints a record, not jq.
 iso_to_epoch() {
-  date -u -d "$1" +%s 2>/dev/null || date -u -j -f %Y-%m-%dT%H:%M:%SZ "$1" +%s 2>/dev/null || true
+  jq -rn --arg at "$1" "$("$HERE/cost.sh" epoch-def)"' $at | epoch // empty | floor'
+}
+
+# The value of the first "key: value" (or "=") line of run-rules.md, trimmed; empty when none.
+rule_value() {
+  [ -f "$RULES_FILE" ] || return 0
+  sed -nE "s/^[[:space:]]*[-*]?[[:space:]]*$1[[:space:]]*[:=][[:space:]]*(.*[^[:space:]])[[:space:]]*\$/\1/p" "$RULES_FILE" | head -n 1
+}
+
+# ignored_limits: a key line of run-rules.md that is not a positive number, one JSON array.
+ignored_limits() {
+  local key line value out="[]"
+  for key in max_turns max_usd timeout_minutes; do
+    [ -f "$RULES_FILE" ] || break
+    while IFS= read -r line; do
+      value="$(printf '%s' "$line" | sed -nE "s/^[[:space:]]*[-*]?[[:space:]]*${key}[[:space:]]*[:=][[:space:]]*([0-9]+(\.[0-9]+)?)[[:space:]]*\$/\1/p")"
+      positive_number "$value" && continue
+      echo "stage-checks.sh budget: warning: ignored $key line in run-rules.md: $line" >&2
+      out="$(printf '%s' "$out" | jq -c --arg k "$key" --arg l "$line" '. + [{key: $k, line: $l}]')"
+    done < <(grep -E "^[[:space:]]*[-*]?[[:space:]]*${key}[[:space:]]*[:=]" "$RULES_FILE" || true)
+  done
+  printf '%s' "$out"
 }
 
 positive_number() { [ -n "$1" ] && awk -v v="$1" 'BEGIN { exit !(v + 0 > 0) }'; }
@@ -110,7 +146,7 @@ budget_run() {
   max_turns="$(limit_value max_turns 300)"
   max_usd="$(limit_value max_usd 20)"
   timeout_minutes="$(limit_value timeout_minutes 240)"
-  record="$("$COST_SH" record "$TICKET_ID" 2>/dev/null || true)"
+  record="$("$COST_SH" record "$TICKET_ID" $FILE_FLAG 2>/dev/null || true)"
   printf '%s' "$record" | jq -e 'type == "object"' >/dev/null 2>&1 || record="$UNKNOWN_COST"
   created="$(jq -r '.created_at // ""' "$TARGET")"
   created_epoch="$(iso_to_epoch "$created")"
@@ -120,10 +156,10 @@ budget_run() {
     minutes=$(( (now - created_epoch) / 60 ))
     [ "$minutes" -ge 0 ] || minutes=0
   fi
-  result="$(jq -nc --argjson rec "$record" --argjson minutes "$minutes" \
-    --argjson mt "$max_turns" --argjson mu "$max_usd" --argjson tm "$timeout_minutes" '
+  result="$(jq -nc --argjson rec "$record" --argjson minutes "$minutes" --argjson ignored "$(ignored_limits)" \
+    --argjson mt "$max_turns" --argjson mu "$max_usd" --argjson tm "$timeout_minutes" "$SPENT_DEF"'
     ($rec.by_stage | if type == "object" then ([.[] | (.requests // 0)] | add // 0) else null end) as $turns
-    | ($rec.total_usd | if type == "number" then . else null end) as $usd
+    | ($rec | spent) as $usd
     | ($rec.status == "known") as $known
     | {limits: {max_turns: $mt, max_usd: $mu, timeout_minutes: $tm},
        usage: {turns: $turns, usd: $usd, minutes: $minutes},
@@ -133,7 +169,8 @@ budget_run() {
              | map(select(.value != null and .value >= .max))),
        unknown: [(if $turns == null or ($known | not) then "turns" else empty end),
                  (if $usd == null or ($known | not) then "usd" else empty end),
-                 (if $minutes == null then "minutes" else empty end)]}')"
+                 (if $minutes == null then "minutes" else empty end)],
+       ignored: $ignored}')"
   printf '%s\n' "$result"
   [ -z "${MI_SESSION_DATA:-}" ] || printf '%s' "$result" | "$HERE/mi-snapshot.py" cost "$TICKET_ID" >/dev/null 2>&1 || true
   [ "$(printf '%s' "$result" | jq '.hit | length')" -eq 0 ]
@@ -170,7 +207,7 @@ streak_run() {
     jq -nc --argjson h "$hits" '{stop: $h}'
     return 1
   fi
-  "$HERE/metadata.sh" write "$TICKET_ID" '.run.streaks = ((.run.streaks // {}) + $c)' --argjson c "$counts" >/dev/null || return 2
+  "$HERE/metadata.sh" write "$TICKET_ID" '.run.streaks = ((.run.streaks // {}) + $c)' --argjson c "$counts" $FILE_FLAG >/dev/null || return 2
   jq -c '{counts: .run.streaks}' "$TARGET"
 }
 
@@ -248,15 +285,15 @@ stop_run() {
   esac
   error="${error:0:500}"
   detail="${detail:0:500}"
-  record="$("$COST_SH" record "$TICKET_ID" 2>/dev/null || true)"
+  record="$("$COST_SH" record "$TICKET_ID" $FILE_FLAG 2>/dev/null || true)"
   printf '%s' "$record" | jq -e 'type == "object"' >/dev/null 2>&1 || record="$UNKNOWN_COST"
   blocker="$(jq -nc --arg reason "$reason" --arg check "$check" --arg error "$error" --arg detail "$detail" \
-    --arg base "$base" --arg keys "$keys" --arg at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --argjson rec "$record" '
+    --arg base "$base" --arg keys "$keys" --arg at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --argjson rec "$record" "$SPENT_DEF"'
     def nul: if . == "" then null else . end;
     {reason: $reason, check_or_credential: ($check | nul), last_error: ($error | nul), detail: ($detail | nul),
-     base: ($base | nul), cost_usd: ($rec.total_usd | if type == "number" then . else null end),
+     base: ($base | nul), cost_usd: ($rec | spent),
      cost_reason: ($rec.reason // null), streak_keys: ($keys | if . == "" then [] else split(",") end), stopped_at: $at}')"
-  if ! werr="$("$HERE/metadata.sh" write "$TICKET_ID" '.stop = $blocker' --argjson blocker "$blocker" 2>&1)"; then
+  if ! werr="$("$HERE/metadata.sh" write "$TICKET_ID" '.stop = $blocker' --argjson blocker "$blocker" $FILE_FLAG 2>&1)"; then
     printf '%s\n' "$werr" >&2
     return 2
   fi
@@ -319,11 +356,143 @@ recheck_run() {
     | (if (.run.streaks | type) == "object"
        then .run.streaks |= with_entries((.key | split(":")[0]) as $gate | if ($g | index($gate)) != null then .value = 0 else . end)
        else . end)
-    | del(.stop)' --argjson reset "$reset" >/dev/null || return 2
+    | del(.stop)' --argjson reset "$reset" $FILE_FLAG >/dev/null || return 2
   echo '{"stop":null,"cleared":true}'
 }
 
+# options_run: the run options of a ticket, resolved in this one place (lib/state.md, "Run options").
+options_run() {
+  need_ticket || return 2
+  local commit_message skip_rules skip_config stage skip="[]" by="null" gate_lock is_gate
+  commit_message="$(rule_value commit_message)"
+  case "$commit_message" in
+    single|choose) ;;
+    *)
+      [ -z "$commit_message" ] || echo "stage-checks.sh options: warning: unknown commit_message '$commit_message'" >&2
+      commit_message="$(jq -r 'if .no_pr == true then "single" else "choose" end' "$TARGET")" ;;
+  esac
+  skip_rules="$(rule_value skip_stages | grep -oE '[0-9]+' || true)"
+  skip_config="$( { jq -r '.skip_stages // [] | .[]' "$CONFIG_FILE" 2>/dev/null || true; "$HERE/preferences.sh" get-skip-stages | tr ' ' '\n'; } | grep -E '^[0-9]+$' || true)"
+  for stage in $skip_rules $skip_config; do
+    [ "$stage" = 4 ] || echo "stage-checks.sh options: warning: only Stage 4 can be skipped, ignored $stage" >&2
+  done
+  if printf '%s\n' "$skip_rules" | grep -qx 4; then skip="[4]" by='"run-rules"'
+  elif printf '%s\n' "$skip_config" | grep -qx 4; then skip="[4]" by='"config"'; fi
+  gate_lock="$(rule_value gate_lock)"
+  is_gate=false
+  [ "$(rule_value pre_review_is_gate)" != true ] || is_gate=true
+  local plan_mode lines lessons no_pr
+  no_pr="$(jq -r '.no_pr == true' "$TARGET")"
+  plan_mode="$(rule_value plan_mode)"
+  case "$plan_mode" in
+    native|file) ;;
+    *) [ -z "$plan_mode" ] || echo "stage-checks.sh options: warning: unknown plan_mode '$plan_mode'" >&2
+       plan_mode=native; [ "$no_pr" != true ] || plan_mode=file ;;
+  esac
+  lines="$(rule_value review_skip_lines)"
+  case "$lines" in
+    ''|*[!0-9]*) [ -z "$lines" ] || echo "stage-checks.sh options: warning: unknown review_skip_lines '$lines'" >&2
+                 lines=0; [ "$no_pr" != true ] || lines=40 ;;
+  esac
+  lessons=ask
+  [ "$(rule_value lessons)" != skip ] || lessons=skip
+  jq -nc --arg cm "$commit_message" --arg pm "$plan_mode" --arg lines "$lines" --arg lessons "$lessons" \
+    --argjson skip "$skip" --argjson by "$by" --arg lock "$gate_lock" --argjson gate "$is_gate" \
+    '{commit_message: $cm, plan_mode: $pm, review_skip_lines: ($lines | tonumber), lessons: $lessons, skip_stages: $skip,
+      skip_by: $by, gate_lock: (if $lock == "" then null else $lock end), pre_review_is_gate: $gate}'
+}
+
+# review_size_run <base>: whether the diff is small enough to skip the Stage 3 reviewer.
+review_size_run() {
+  need_ticket || return 2
+  local base="${1:-}" options numstat
+  git merge-base "$base" HEAD >/dev/null 2>&1 || { echo "stage-checks.sh review-size: unusable base '$base'" >&2; return 2; }
+  options="$(options_run)" || return 2
+  numstat="$(git diff --numstat --no-renames "$base"...HEAD -- . ':(exclude).doer/**')" \
+    || { echo "stage-checks.sh review-size: git diff failed" >&2; return 2; }
+  # A binary file reports "-": its size is unknown, so the reviewer runs.
+  printf '%s\n' "$numstat" | jq -Rnc --argjson limit "$(printf '%s' "$options" | jq '.review_skip_lines')" '
+    [inputs | select(length > 0) | split("\t")] as $rows
+    | (any($rows[]; .[0] == "-")) as $binary
+    | ([$rows[] | (.[0] | tonumber? // 0) + (.[1] | tonumber? // 0)] | add // 0) as $lines
+    | {diff_lines: $lines, limit: $limit, skip: ($limit > 0 and ($binary | not) and $lines < $limit)}'
+}
+
+# transition_run <gate> [--base R] [--failed k,k] [--missing k,k] [--error T] [--detail T] [--result F]:
+# recheck, budget, credentials, streak, scope, then at most one stop, in one call. --result takes the
+# JSON of pre-review and derives the failed and missing keys from it, and the stored error from the
+# chosen key only. Gate "entry" also records a configured Stage 4 skip. Exit 0 clear, 1 stopped, 2.
+transition_run() {
+  local gate="${1:-}" base="" failed="" missing="" error="" detail="" result="" out rc
+  local budget_out="" budget_rc=0 cred_out="" cred_rc=0 streak_out="" streak_rc=0 scope_out="" scope_rc=0 check keys
+  case "$gate" in entry|plan|suite|pre-review) ;; *) usage ;; esac
+  shift
+  while [ $# -gt 0 ]; do
+    [ $# -ge 2 ] || { echo "stage-checks.sh transition: $1 needs a value" >&2; return 2; }
+    case "$1" in
+      --base) base="$2" ;;
+      --failed) failed="$2" ;;
+      --missing) missing="$2" ;;
+      --error) error="$2" ;;
+      --detail) detail="$2" ;;
+      --result) result="$2" ;;
+      *) echo "stage-checks.sh transition: unknown option $1" >&2; return 2 ;;
+    esac
+    shift 2
+  done
+  need_ticket || return 2
+  if [ -n "$result" ]; then
+    jq -e '(.blockers | type) == "array" and (.missing | type) == "array"' "$result" >/dev/null 2>&1 \
+      || { echo "stage-checks.sh transition: $result is not a pre-review result" >&2; return 2; }
+    failed="$(jq -r '[.blockers[].kind | "pre-review:" + .] | unique | join(",")' "$result")"
+    missing="$(jq -r '[.missing[] | {test_command: "tests", lint_command: "lint", typecheck_command: "typecheck"}[.] // empty
+      | "pre-review:" + .] | join(",")' "$result")"
+  fi
+
+  rc=0; out="$(recheck_run)" || rc=$?
+  [ "$rc" -ne 2 ] || return 2
+  if [ "$rc" -eq 1 ]; then printf '%s' "$out" | jq -c '{stop: .stop}'; return 1; fi
+  budget_out="$(budget_run)" || budget_rc=$?
+  cred_out="$(credentials_run)" || cred_rc=$?
+  # Every gate run counts, a clean one too (it resets the streak); entry is not a gate run.
+  if [ "$gate" != entry ]; then streak_out="$(streak_run "$gate" --failed "$failed" --missing "$missing")" || streak_rc=$?; fi
+  if [ -n "$base" ]; then scope_out="$(scope_run "$base")" || scope_rc=$?; fi
+  [ "$budget_rc" -ne 2 ] && [ "$cred_rc" -ne 2 ] && [ "$streak_rc" -ne 2 ] && [ "$scope_rc" -ne 2 ] || return 2
+
+  set --
+  if [ "$budget_rc" -eq 1 ]; then
+    set -- budget --check "$(printf '%s' "$budget_out" | jq -r '.hit[0].limit')"
+  elif [ "$cred_rc" -eq 1 ]; then
+    set -- credential-missing --check "$(printf '%s' "$cred_out" | jq -r '.missing[0]')"
+  elif [ "$scope_rc" -eq 1 ]; then
+    set -- scope --check scope --base "$base" --detail "$(printf '%s' "$scope_out" | jq -r '.outside | join(", ")')"
+  elif [ "$streak_rc" -eq 1 ]; then
+    check="$(printf '%s' "$streak_out" | jq -r '.stop[0].check')"
+    keys="$(printf '%s' "$streak_out" | jq -r '[.stop[].check] | join(",")')"
+    [ -z "$result" ] || error="$(jq -r --arg k "$check" '[.blockers[] | select("pre-review:" + .kind == $k) | .detail] | join("; ")' "$result")"
+    set -- repeated-failure --check "$check" --streak-keys "$keys" --error "$error" --detail "$detail"
+  fi
+  if [ $# -gt 0 ]; then
+    out="$(stop_run "$@")" || return 2
+    printf '%s' "$out" | jq -c '{stop: .blocker, jira: .jira}'
+    return 1
+  fi
+
+  if [ "$gate" = entry ] && jq -e '.current_stage == 4 and ((.stages["4"].status // "pending") == "pending")' "$TARGET" >/dev/null 2>&1; then
+    out="$(options_run)" || return 2
+    if printf '%s' "$out" | jq -e '.skip_stages | index(4) != null' >/dev/null; then
+      "$HERE/metadata.sh" skip-stage4 "$TICKET_ID" --by "$(printf '%s' "$out" | jq -r '.skip_by')" >/dev/null || return 2
+      echo '{"stop":null,"skipped_stage":4}'
+      return 0
+    fi
+  fi
+  echo '{"stop":null}'
+}
+
 case "$CMD" in
+  options) hs_rc=0; options_run || hs_rc=$?; exit "$hs_rc" ;;
+  transition) hs_rc=0; transition_run "$@" || hs_rc=$?; exit "$hs_rc" ;;
+  review-size) hs_rc=0; review_size_run "${1:-}" || hs_rc=$?; exit "$hs_rc" ;;
   budget) hs_rc=0; budget_run || hs_rc=$?; exit "$hs_rc" ;;
   streak) hs_rc=0; streak_run "$@" || hs_rc=$?; exit "$hs_rc" ;;
   credentials) hs_rc=0; credentials_run || hs_rc=$?; exit "$hs_rc" ;;
@@ -426,13 +595,22 @@ case "$CMD" in
     # toolchain binary it uses is not on PATH (any non-zero exit, a missing cargo component does not
     # exit 127), the detail names the tool and its install hint instead of the generic text.
     run_gate() {
-      local command_text gate_rc=0 missing_rc=0 missing_out
+      local command_text gate_rc=0 missing_rc=0 missing_out lock
       command_text="$(jq -r --arg k "$3" '.[$k] // empty' "$TARGET")"
       if [ -z "$command_text" ]; then
         MISSING="$(printf '%s' "$MISSING" | jq --arg k "$3" '. + [$k]')"
         return 0
       fi
-      sh -c "$command_text" >/dev/null 2>&1 || gate_rc=$?
+      lock=""
+      [ "$1" != tests ] || lock="$(rule_value gate_lock)"
+      if [ -n "$lock" ]; then
+        # The command is an argument of the lock, so its quotes survive. 75 is the lock giving up:
+        # the tests never ran, which is not a test failure.
+        sh -c "$lock \"\$@\"" _ sh -c "$command_text" >/dev/null 2>&1 || gate_rc=$?
+        [ "$gate_rc" -ne 75 ] || { echo "stage-checks.sh pre-review: the gate lock gave up waiting" >&2; exit 2; }
+      else
+        sh -c "$command_text" >/dev/null 2>&1 || gate_rc=$?
+      fi
       [ "$gate_rc" -ne 0 ] || return 0
       missing_out="$("$HERE/stack-detect.sh" missing "$command_text" 2>/dev/null)" || missing_rc=$?
       if [ "$missing_rc" -eq 1 ] && [ -n "$missing_out" ]; then
@@ -500,7 +678,7 @@ case "$CMD" in
               | add // 0) >= $g[0].deficit;
           def reason($f): ([$J[] | select(.path == $f.file and .line_text == $f.text)][0]
                            // [$J[] | select(.path == $f.file)][0]).reason;
-          def cmd($f): "\"${CLAUDE_PLUGIN_ROOT}/lib/helpers/metadata.sh\" write " + $id
+          def cmd($f): "\"${CLAUDE_PLUGIN_ROOT}/lib/helpers/metadata.sh\" write " + $id + $ff
               + " '.test_weakening_justifications = ((.test_weakening_justifications // []) + [{path: $p, line_text: $t, reason: $r}])'"
               + " --arg p " + ($f.file | q) + " --arg t " + ($f.text | q) + " --arg r '<why>'";
           def head($f): $f.kind + " " + $f.file + ":" + $f.line + " " + $f.text;
@@ -520,7 +698,7 @@ case "$CMD" in
 JQ
 )"
       WEAK_JSON="$(printf '%s\n' "$WEAK_OUT" | jq -R -s -c \
-        --arg id "$TICKET_ID" \
+        --arg id "$TICKET_ID" --arg ff "${FILE_FLAG:+ $FILE_FLAG}" \
         --argjson just "$(jq -c 'if (.test_weakening_justifications | type) == "array" then .test_weakening_justifications else [] end' "$TARGET")" \
         --argjson dels "$(jq -c '[(.plan.files // [])[] | select(.change == "delete") | .path]' "$TARGET")" \
         "$WEAK_JQ")"

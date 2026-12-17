@@ -56,6 +56,7 @@ fixture_dir() {
   tmp="$(mktemp -d)"
   mkdir -p "$tmp/skills/doer/stages" "$tmp/lib"
   cp "$REPO_ROOT/$AC_REL" "$tmp/$AC_REL"
+  cp "$REPO_ROOT/skills/doer/stages/_ac-render.md" "$tmp/skills/doer/stages/"
   cp "$REPO_ROOT/$STATE_REL" "$tmp/$STATE_REL"
   printf '%s' "$tmp"
 }
@@ -88,40 +89,10 @@ mut_drop_distinctness_rule() {
     'Group candidates however seems reasonable.'
 }
 
-mut_step55_no_longer_binds_to_step5() {
-  replace_once "$1/$AC_REL" \
-    'the literal distinctness rule, partition table, and completeness rule from Step 5, identical wording, so generation and review can never diverge on what counts as one AC.' \
-    'whatever criteria the reviewer prefers.'
-}
-
 mut_id_domain_swap() {
   replace_once "$1/$AC_REL" \
     '"merge_into_candidate_id": "C-1"' \
     '"merge_into_candidate_id": "AC-1"'
-}
-
-mut_round2_redundant_narrate_only() {
-  replace_once "$1/$AC_REL" \
-    'auto-applied and narrated, exactly like Round 1.' \
-    'narrate-only, same as overscoped.'
-}
-
-mut_round2_growth_auto_apply() {
-  replace_once "$1/$AC_REL" \
-    "escalate to the dev with the reviewer's \`suggested_fix\`; the dev is the terminal authority here, not a third reviewer round." \
-    "apply the reviewer's \`suggested_fix\` automatically, same as Round 1."
-}
-
-mut_overscoped_unconditional() {
-  replace_once "$1/$AC_REL" \
-    'apply automatically ONLY if the source ticket excludes that item explicitly; otherwise hold it as a narrated proposal requiring dev approval at presentation.' \
-    'apply automatically in every case, no exceptions.'
-}
-
-mut_drop_survivor_text() {
-  replace_once "$1/$AC_REL" \
-    '"survivor_text": "<full replacement text for the surviving candidate, covering every row of both candidates>", ' \
-    ''
 }
 
 mut_drop_candidates_from_state() {
@@ -142,42 +113,18 @@ mut_reintroduce_numeric_range() {
 
 mut_table_shown_unconditionally() {
   replace_once "$1/$AC_REL" \
-    'only when `intake.raw_acs != "derive"` (the ticket brought its own ACs), shown right after Self-review notes' \
-    'always, shown right after Self-review notes'
-}
-
-mut_drop_fidelity_from_source_map() {
-  replace_once "$1/$AC_REL" \
-    '"fidelity": {"verdict": "match | partial | diverges", "note": "<=1 sentence"} | null}`' \
-    '}`'
-}
-
-mut_drop_fidelity_reset_on_merge() {
-  replace_once "$1/$AC_REL" \
-    "resets that row's \`fidelity\` to \`{\"verdict\": \"unreviewed\", \"note\": \"<what changed>\"}\`; renumbering \`AC-N\` alone (with no text change) does not reset it." \
-    "leaves that row's \`fidelity\` untouched."
-}
-
-mut_attention_rows_no_question() {
-  replace_once "$1/$AC_REL" \
-    "When any row needs attention (and only then, and only under the \`raw_acs != \"derive\"\` gate above), follow the table with \`AskUserQuestion\`: \`Re-run self-review on the current draft (Recommended)\` / \`I'll edit by hand\` / \`Approve as is\`." \
-    "Attention rows are narrated only; the dev proceeds with the normal approval options below."
-}
-
-mut_edit_cap_auto_advances() {
-  replace_once "$1/$AC_REL" \
-    'Stage 1 never auto-advances past the cap while a row needs attention.' \
-    'Stage 1 proceeds regardless.'
+    'only when `intake.raw_acs != "derive"` (the ticket brought its own ACs), shown after the draft' \
+    'always, shown after the draft'
 }
 
 mut_drop_bold_label_rule() {
-  replace_once "$1/$AC_REL" \
+  replace_once "$1/skills/doer/stages/_ac-render.md" \
     'the `AC-N` label is always bold, even on a trivial cosmetic bullet (`- **AC-1:** <plain cosmetic criterion>`).' \
     'the `AC-N` label is plain text.'
 }
 
 mut_collapse_clauses_one_line() {
-  replace_once "$1/$AC_REL" \
+  replace_once "$1/skills/doer/stages/_ac-render.md" \
     'each clause is its own markdown sub-bullet (plain ASCII hyphen-space) under the label,' \
     'all clauses stay on one line, joined by commas,'
 }
@@ -189,7 +136,7 @@ mut_collapse_clauses_one_line() {
 # the replacement needs a literal U+00A0 character, awkward to pass through
 # bash args.
 mut_replace_nbsp_with_ascii_space() {
-  python3 - "$1/$AC_REL" <<'PY'
+  python3 - "$1/skills/doer/stages/_ac-render.md" <<'PY'
 import sys
 path = sys.argv[1]
 text = open(path, encoding="utf-8").read()
@@ -312,7 +259,9 @@ cost_has "05-wrapup.md Step 8 passes the record with --slurpfile cost" "$WRAPUP_
 cost_has "05-wrapup.md Step 8 stores it as .cost = \$cost[0]" "$WRAPUP_STEP8" "$COST_SET"
 cost_has "05-wrapup.md Step 8 says a close is never blocked by cost" "$WRAPUP_STEP8" 'never blocked by cost'
 
-BUGFIX_MD="$REPO_ROOT/skills/bugfix/SKILL.md"
+# The dispatcher plus its stage files, read as one document.
+BUGFIX_MD="$(mktemp)"
+cat "$REPO_ROOT/skills/bugfix/SKILL.md" "$REPO_ROOT"/skills/bugfix/stages/*.md > "$BUGFIX_MD"
 BUGFIX_STAGE0="$(md_section "$BUGFIX_MD" '## Stage 0')"
 BUGFIX_SPIKE="$(md_section "$BUGFIX_MD" '### `not_app_bug`')"
 BUGFIX_STAGE6="$(md_section "$BUGFIX_MD" '## Stage 6')"
@@ -337,7 +286,7 @@ BP_PLAN_FILE="$REPO_ROOT/skills/doer/stages/02-plan.md"
 BP_AC_FILE="$REPO_ROOT/skills/doer/stages/01-ac.md"
 BP_BUILD_FILE="$REPO_ROOT/skills/doer/stages/03-build.md"
 BP_WRAPUP_FILE="$REPO_ROOT/skills/doer/stages/05-wrapup.md"
-BP_BUGFIX_FILE="$REPO_ROOT/skills/bugfix/SKILL.md"
+BP_BUGFIX_FILE="$BUGFIX_MD"
 BP_PLAN_SECTION="$(md_section "$BP_PLAN_FILE" '## Mechanical steps through scripts')"
 BP_AC_STEP4="$(md_section "$BP_AC_FILE" '## Step 4.')"
 BP_BUILD_CONV="$(md_section "$BP_BUILD_FILE" '## On convergence')"
@@ -356,7 +305,7 @@ bp_has "02-plan section is honest about the redaction limit" "$BP_PLAN_SECTION" 
 bp_has "02-plan section names the redaction marker" "$BP_PLAN_SECTION" '[REDACTED]'
 bp_lacks_re "02-plan section carries no ticket id" "$BP_PLAN_SECTION" 'DOER-'
 bp_lacks_re "02-plan section carries no requirement label" "$BP_PLAN_SECTION" '\bAC-[0-9]+\b'
-for bp_file in "$BP_PLAN_FILE" "$BP_AC_FILE" "$BP_BUGFIX_FILE"; do
+for bp_file in "$BP_PLAN_FILE" "$BP_AC_FILE"; do
   bp_lacks_re "$(basename "$(dirname "$bp_file")")/$(basename "$bp_file") never names the pre-review script call literally" "$(cat "$bp_file")" 'stage-checks\.sh"? pre-review'
 done
 
@@ -415,7 +364,7 @@ bp_has "CHANGELOG has a 7.25.0 heading" "$(cat "$REPO_ROOT/CHANGELOG.md")" '## 7
 HAIKU_MODEL='Agent with `model: "haiku"` on every dispatch of this writer, rewrite rounds included'
 HAIKU_CLAUSE='omit `model`'
 HAIKU_LIMIT='100 KB'
-WRAPUP_STEP6="$(md_section "$REPO_ROOT/skills/doer/stages/05-wrapup.md" '## 6.')"
+WRAPUP_STEP6="$(md_section "$REPO_ROOT/skills/doer/stages/05-pr.md" '## PR description')"
 for haiku_section in "WRAPUP_STEP6:05-wrapup.md Step 6 PR writer" "BUGFIX_STAGE6:bugfix Stage 6 PR writer"; do
   haiku_var="${haiku_section%%:*}"
   haiku_text="${!haiku_var}"
@@ -425,7 +374,7 @@ for haiku_section in "WRAPUP_STEP6:05-wrapup.md Step 6 PR writer" "BUGFIX_STAGE6
   done
 done
 HAIKU_FILES="$(cd "$REPO_ROOT" && grep -rlF 'model: "' skills lib 2>/dev/null | sort | tr '\n' ' ')"
-if [ "$HAIKU_FILES" = "skills/bugfix/SKILL.md skills/doer/stages/05-wrapup.md " ]; then
+if [ "$HAIKU_FILES" = "skills/bugfix/stages/6-deliver.md skills/doer/stages/05-pr.md " ]; then
   pass "model prose: only the two PR writers name an Agent model (no other dispatch, no 04-verify.md)"
 else
   fail "model prose: only the two PR writers name an Agent model (found: $HAIKU_FILES)"
@@ -485,8 +434,8 @@ contract_mutation_fails "contract: the gate chained with the squash in the 05-wr
   'squash-gate contract: skills/doer/stages/05-wrapup.md' \
   skills/doer/stages/05-wrapup.md 'squash-gate <base>' "squash-gate <base>$GATE_CHAIN"
 contract_mutation_fails "contract: the gate chained with the squash in the indented bugfix fence is rejected" \
-  'squash-gate contract: skills/bugfix/SKILL.md' \
-  skills/bugfix/SKILL.md 'squash-gate <base>' "squash-gate <base>$GATE_CHAIN"
+  'squash-gate contract: skills/bugfix/stages/6-deliver.md' \
+  skills/bugfix/stages/6-deliver.md 'squash-gate <base>' "squash-gate <base>$GATE_CHAIN"
 contract_mutation_fails "contract: the gate chained in inline code in prose is rejected" \
   'squash-gate contract: skills/doer/stages/05-wrapup.md' \
   skills/doer/stages/05-wrapup.md 'Exit 1 or 2: STOP.' 'Exit 1 or 2: STOP. (Shortcut: `git-checks.sh" squash-gate <base> && git-ops.sh squash`.)'
@@ -495,12 +444,12 @@ contract_mutation_fails "contract: the gate chained on an indented code line is 
   skills/doer/stages/05-wrapup.md 'Exit 1 or 2: STOP.' '    git-checks.sh" squash-gate <base> && git-ops.sh squash
 Exit 1 or 2: STOP.'
 contract_mutation_fails "contract: a gate split by a line continuation is rejected" \
-  'squash-gate contract: skills/bugfix/SKILL.md' \
-  skills/bugfix/SKILL.md 'squash-gate <base>' 'squash-gate <base> \
+  'squash-gate contract: skills/bugfix/stages/6-deliver.md' \
+  skills/bugfix/stages/6-deliver.md 'squash-gate <base>' 'squash-gate <base> \
    && git-ops.sh" squash <base> T-1 bugfix'
 contract_mutation_fails "contract: dropping 'as its own Bash command' from the bugfix skill is rejected" \
-  "squash-gate contract: skills/bugfix/SKILL.md: missing the sentence 'as its own Bash command'" \
-  skills/bugfix/SKILL.md 'as its own Bash command' 'alone'
+  "squash-gate contract: skills/bugfix/stages/6-deliver.md: missing the sentence 'as its own Bash command'" \
+  skills/bugfix/stages/6-deliver.md 'as its own Bash command' 'alone'
 contract_mutation_fails "contract: dropping the exit 2 sentence from _commands.md is rejected" \
   'exit-2 contract: skills/doer/stages/_commands.md' \
   skills/doer/stages/_commands.md 'Exit 2 means the base is unusable or git failed' 'Exit codes are documented elsewhere'
@@ -510,12 +459,7 @@ contract_mutation_fails "contract: piping doer-history in 05-wrapup is rejected"
 
 # --- 2. Mutation fixtures, one per finding from the crosscheck rounds. ---
 mutate_and_expect_fail "mutation: distinctness rule removed from Step 5" mut_drop_distinctness_rule
-mutate_and_expect_fail "mutation: Step 5.5 no longer binds to Step 5's rule (drift risk)" mut_step55_no_longer_binds_to_step5
 mutate_and_expect_fail "mutation: merge_into_candidate_id domain swapped C- -> AC-" mut_id_domain_swap
-mutate_and_expect_fail "mutation: Round 2 redundant no longer auto-applies" mut_round2_redundant_narrate_only
-mutate_and_expect_fail "mutation: Round 2 growth findings auto-apply (forbidden; must escalate)" mut_round2_growth_auto_apply
-mutate_and_expect_fail "mutation: overscoped auto-apply made unconditional" mut_overscoped_unconditional
-mutate_and_expect_fail "mutation: survivor_text dropped from the finding schema" mut_drop_survivor_text
 mutate_and_expect_fail "mutation: candidates catalog dropped from lib/state.md" mut_drop_candidates_from_state
 mutate_and_expect_fail "mutation: pause leaves the stage pending instead of in_progress" mut_pause_leaves_pending
 mutate_and_expect_fail "mutation: 3-7 numeric AC range reintroduced" mut_reintroduce_numeric_range
@@ -523,10 +467,6 @@ mutate_and_expect_fail "mutation: bold AC label requirement dropped" mut_drop_bo
 mutate_and_expect_fail "mutation: GIVEN/WHEN/THEN collapsed to one line" mut_collapse_clauses_one_line
 mutate_and_expect_fail "mutation: three-U+00A0 indent replaced with plain ASCII spaces" mut_replace_nbsp_with_ascii_space
 mutate_and_expect_fail "mutation: correspondence table shown unconditionally (raw_acs gate dropped)" mut_table_shown_unconditionally
-mutate_and_expect_fail "mutation: fidelity dropped from source_map row schema" mut_drop_fidelity_from_source_map
-mutate_and_expect_fail "mutation: fidelity no longer resets on a later text change" mut_drop_fidelity_reset_on_merge
-mutate_and_expect_fail "mutation: attention rows no longer trigger the how-to-proceed question" mut_attention_rows_no_question
-mutate_and_expect_fail "mutation: edit cap auto-advances with attention pending" mut_edit_cap_auto_advances
 
 # --- 1e. Per-ticket --no-pr parameter: prose contracts. Fixed strings on
 # purpose; they ARE the contract between the skills, lib/state.md and metadata.sh.
@@ -549,7 +489,7 @@ DOER_SKILL_MD="$REPO_ROOT/skills/doer/SKILL.md"
 WRAPUP_MD="$REPO_ROOT/skills/doer/stages/05-wrapup.md"
 DOER_FRONT="$(awk 'NR==1&&/^---$/{f=1;next} f&&/^---$/{exit} f' "$DOER_SKILL_MD")"
 DOER_DISPATCH="$(md_section "$DOER_SKILL_MD" '## Entry-point dispatch')"
-np_has "doer frontmatter is version 7.33.0" "$DOER_FRONT" 'version: 7.33.0'
+np_has "doer frontmatter is version 7.35.0" "$DOER_FRONT" 'version: 7.35.0'
 np_has "doer description mentions --no-pr" "$DOER_FRONT" '--no-pr'
 np_has "doer dispatch shows <ID> [--no-pr]" "$DOER_DISPATCH" '<ID> [--no-pr]'
 np_has "doer dispatch mentions --no-pr" "$DOER_DISPATCH" '--no-pr'
@@ -562,7 +502,7 @@ if grep -F 'no_pr' "$REPO_ROOT/$STATE_REL" | grep -qF 'absent'; then pass "no-pr
 
 WRAPUP_INTRO="$(sed -n 3p "$WRAPUP_MD")"
 WRAPUP_STEP5="$(md_section "$WRAPUP_MD" '## 5.')"
-WRAPUP_STEP6="$(md_section "$WRAPUP_MD" '## 6.')"
+WRAPUP_STEP6="$(md_section "$WRAPUP_MD" '## 6.'; md_section "$REPO_ROOT/skills/doer/stages/05-pr.md" '## PR description')"
 WRAPUP_TEXT="$(cat "$WRAPUP_MD")"
 WRAPUP_NOPR_PARA="$(printf '%s\n' "$WRAPUP_STEP6" | grep -F '**No-PR.**')"
 np_has "wrapup intro says step 6 is skipped in no-PR mode" "$WRAPUP_INTRO" 'In no-PR mode step 6 is skipped with a recorded one-line message instead of a reply.'
@@ -585,7 +525,7 @@ np_closing_line "wrapup has a no-PR closing line without PR wording" "$WRAPUP_TE
 
 BUGFIX_FRONT="$(awk 'NR==1&&/^---$/{f=1;next} f&&/^---$/{exit} f' "$BUGFIX_MD")"
 BUGFIX_TEXT="$(cat "$BUGFIX_MD")"
-np_has "bugfix frontmatter is version 7.33.0" "$BUGFIX_FRONT" 'version: 7.33.0'
+np_has "bugfix frontmatter is version 7.35.0" "$BUGFIX_FRONT" 'version: 7.35.0'
 np_has "bugfix description mentions --no-pr" "$BUGFIX_FRONT" '--no-pr'
 np_has "bugfix Stage 0 mentions --no-pr" "$BUGFIX_STAGE0" '--no-pr'
 np_has "bugfix Stage 0 records no_pr" "$BUGFIX_STAGE0" 'no_pr'
@@ -602,9 +542,9 @@ np_closing_line "bugfix Stage 6 has a no-PR closing line without PR wording" "$B
 np_lacks "bugfix never says open the PR" "$BUGFIX_TEXT" 'open the PR'
 
 PLUGIN_JSON_VERSION="$(jq -r '.version' "$REPO_ROOT/.claude-plugin/plugin.json")"
-if [ "$PLUGIN_JSON_VERSION" = "7.33.0" ]; then pass "no-pr prose: plugin.json version is 7.33.0"; else fail "no-pr prose: plugin.json version is 7.33.0"; fi
+if [ "$PLUGIN_JSON_VERSION" = "7.35.0" ]; then pass "no-pr prose: plugin.json version is 7.35.0"; else fail "no-pr prose: plugin.json version is 7.35.0"; fi
 np_has "README mentions --no-pr" "$(cat "$REPO_ROOT/README.md")" '--no-pr'
-np_has "README states Plugin version 7.33.0" "$(cat "$REPO_ROOT/README.md")" 'Plugin version 7.33.0'
+np_has "README states Plugin version 7.35.0" "$(cat "$REPO_ROOT/README.md")" 'Plugin version 7.35.0'
 CHANGELOG_718="$(awk '/^## 7\.18\.0/{g=1;next} g&&/^## /{exit} g' "$REPO_ROOT/CHANGELOG.md")"
 np_has "CHANGELOG has a 7.18.0 heading" "$(cat "$REPO_ROOT/CHANGELOG.md")" '## 7.18.0'
 np_has "CHANGELOG 7.18.0 entry mentions --no-pr" "$CHANGELOG_718" '--no-pr'
@@ -612,7 +552,7 @@ np_has "CHANGELOG keeps the 7.17.1 heading" "$(cat "$REPO_ROOT/CHANGELOG.md")" '
 
 # --- DOER-3: lessons about Doer open an issue on its repo (prose contract on 05-wrapup step 2, 01-ac, state, CHANGELOG) ---
 # The step 2 template holds "## " headings inside a fence, so md_section would cut it short: take the range instead.
-LI_WRAPUP_STEP2="$(awk '/^## 2\./{g=1} /^## 3\./{g=0} g' "$REPO_ROOT/skills/doer/stages/05-wrapup.md")"
+LI_WRAPUP_STEP2="$(awk '/^## 2\./{g=1} /^## 3\./{g=0} g' "$REPO_ROOT/skills/doer/stages/05-wrapup.md"; md_section "$REPO_ROOT/skills/doer/stages/05-pr.md" '## Lesson issues')"
 li_prose() { # li_prose <desc> <text> <fixed-string>
   if printf '%s\n' "$2" | grep -qF -- "$3"; then pass "lesson-issue prose: $1"; else fail "lesson-issue prose: $1" "missing '$3'"; fi
 }
@@ -673,7 +613,7 @@ hs_line() { # hs_line <file> <fixed-string>: first line number holding it, empty
 }
 HS_DOER_DIR="$REPO_ROOT/skills/doer"
 HS_SKILL_SECTION="$(md_section "$DOER_SKILL_MD" '## Hard stops')"
-for hs_cmd in streak scope budget stop recheck credentials; do
+for hs_cmd in transition options stop recheck; do
   hs_prose "SKILL.md Hard stops names stage-checks.sh $hs_cmd" "$HS_SKILL_SECTION" "stage-checks.sh\" $hs_cmd"
 done
 hs_prose "SKILL.md calls stop at most once per gate-check" "$HS_SKILL_SECTION" 'at most once'
@@ -688,9 +628,11 @@ hs_prose "SKILL.md clears a scope stop by appending to plan.files" "$HS_SKILL_SE
 hs_prose "SKILL.md never passes a secrets detail to stop" "$HS_SKILL_SECTION" 'withheld'
 hs_prose "SKILL.md implicit activation: a bare ok does not run recheck" "$(cat "$DOER_SKILL_MD")" 'while `.stop` is set'
 SYNC_TEXT="$(cat "$REPO_ROOT/lib/sync.md")"
-for hs_cmd in recheck budget credentials; do
-  hs_prose "sync.md runs stage-checks.sh $hs_cmd" "$SYNC_TEXT" "stage-checks.sh\" $hs_cmd"
-done
+hs_prose "sync.md runs one transition per stage change" "$SYNC_TEXT" 'stage-checks.sh" transition "<TICKET-ID>" entry'
+hs_prose "sync.md reads no stage file on a resume" "$SYNC_TEXT" 'it reads no stage file in the sync'
+hs_prose "SKILL.md reads the stage file on a resume only after the transition" "$(cat "$DOER_SKILL_MD")" 'only at `_resume.md` step 7'
+hs_prose "03-build never treats a lock that gave up as a failed suite" "$(cat "$HS_DOER_DIR/stages/03-build.md")" 'exit code 75'
+if grep -qF '04-verify.md' "$HS_DOER_DIR/stages/03-build.md"; then fail "hard-stops prose: 03-build never names the Stage 4 file"; else pass "hard-stops prose: 03-build never names the Stage 4 file"; fi
 hs_prose "sync.md says a hard stop ends the turn" "$SYNC_TEXT" 'a hard stop ends the turn'
 hs_prose "sync.md says exit 2 means stop and report" "$SYNC_TEXT" 'exit 2 means stop and report'
 NARRATION_TEXT="$(cat "$REPO_ROOT/lib/narration.md")"
@@ -699,15 +641,15 @@ hs_prose "narration.md: a bare ok only repeats the blocker" "$NARRATION_TEXT" 'o
 hs_prose "narration.md says exit 2 means stop and report" "$NARRATION_TEXT" 'exit 2 means stop and report'
 RESUME_MD="$HS_DOER_DIR/stages/_resume.md"
 hs_acquire="$(hs_line "$RESUME_MD" 'workspace-guard.sh" acquire')"; hs_enter="$(hs_line "$RESUME_MD" 'cost.sh" enter')"
-hs_recheck="$(hs_line "$RESUME_MD" 'stage-checks.sh" recheck')"; hs_budget="$(hs_line "$RESUME_MD" 'stage-checks.sh" budget')"
-hs_cred="$(hs_line "$RESUME_MD" 'stage-checks.sh" credentials')"
-if [ -n "$hs_acquire" ] && [ -n "$hs_enter" ] && [ -n "$hs_recheck" ] && [ -n "$hs_budget" ] && [ -n "$hs_cred" ] \
-   && [ "$hs_acquire" -lt "$hs_enter" ] && [ "$hs_enter" -lt "$hs_recheck" ] && [ "$hs_recheck" -lt "$hs_budget" ] && [ "$hs_budget" -lt "$hs_cred" ]; then
-  pass "hard-stops prose: _resume.md orders acquire, cost enter, recheck, budget, credentials"
+hs_transition="$(hs_line "$RESUME_MD" 'stage-checks.sh" transition')"
+hs_reread="$(hs_line "$RESUME_MD" 'Read `metadata.json` again')"; hs_stagefile="$(hs_line "$RESUME_MD" "read the current stage's file")"
+if [ -n "$hs_acquire" ] && [ -n "$hs_enter" ] && [ -n "$hs_transition" ] && [ -n "$hs_reread" ] && [ -n "$hs_stagefile" ] \
+   && [ "$hs_acquire" -lt "$hs_enter" ] && [ "$hs_enter" -lt "$hs_transition" ] && [ "$hs_transition" -lt "$hs_reread" ] && [ "$hs_reread" -lt "$hs_stagefile" ]; then
+  pass "hard-stops prose: _resume.md orders acquire, cost enter, transition, re-read, stage file"
 else
-  fail "hard-stops prose: _resume.md orders acquire, cost enter, recheck, budget, credentials" "lines: $hs_acquire $hs_enter $hs_recheck $hs_budget $hs_cred"
+  fail "hard-stops prose: _resume.md orders acquire, cost enter, transition, re-read, stage file" "lines: $hs_acquire $hs_enter $hs_transition $hs_reread $hs_stagefile"
 fi
-hs_prose "_resume.md: a recheck exit 1 narrates and never calls stop" "$(cat "$RESUME_MD")" 'never calls `stop`'
+hs_prose "_resume.md: a blocked ticket never calls stop again" "$(cat "$RESUME_MD")" 'never calls `stop`'
 hs_prose "_resume.md says exit 2 means stop and report" "$(cat "$RESUME_MD")" 'exit 2 means stop and report'
 PLAN_STAGE_TEXT="$(cat "$HS_DOER_DIR/stages/02-plan.md")"
 hs_prose "02-plan runs the gate-check after the plan gate" "$PLAN_STAGE_TEXT" 'gate-check'
@@ -717,7 +659,7 @@ hs_prose "03-build runs pre-review at the end of every iteration" "$BUILD_STAGE_
 hs_prose "03-build says with or without a commit" "$BUILD_STAGE_TEXT" 'with or without a commit'
 hs_prose "03-build runs the gate-check after each gate" "$BUILD_STAGE_TEXT" 'gate-check'
 hs_prose "03-build keeps the residuals sentence and adds the 3-in-a-row stop" "$BUILD_STAGE_TEXT" 'unless the same check has failed 3 times in a row'
-hs_prose "03-build replaces the INFO clause with the scope stop" "$BUILD_STAGE_TEXT" 'stage-checks.sh" scope'
+hs_prose "03-build replaces the INFO clause with the scope stop" "$BUILD_STAGE_TEXT" 'pre-review --base "<base>"'
 if printf '%s\n' "$BUILD_STAGE_TEXT" | grep -qF 'is INFO for the reviewer'; then fail "hard-stops prose: 03-build no longer calls an out-of-plan file INFO"; else pass "hard-stops prose: 03-build no longer calls an out-of-plan file INFO"; fi
 VERIFY_STAGE_TEXT="$(cat "$HS_DOER_DIR/stages/04-verify.md")"
 hs_prose "04-verify runs budget after a quick fix" "$VERIFY_STAGE_TEXT" 'stage-checks.sh" budget'

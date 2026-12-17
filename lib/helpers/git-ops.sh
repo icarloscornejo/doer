@@ -21,9 +21,11 @@ usage() {
 Usage: git-ops.sh <command> [args...]
 
 Commands:
-  squash <base> <ticket> <doer|bugfix>        Collapse commits since <base> into
+  squash <base> <ticket> <doer|bugfix> [--lint]
+                                                Collapse commits since <base> into
                                                 one; the commit message is read
-                                                from stdin. Runs the repo's
+                                                from stdin (--lint checks it first
+                                                and refuses with exit 1). Runs the repo's
                                                 commit hooks; a refused commit
                                                 restores the branch (exit 2).
   scrub-history <base> <ticket> <doer|bugfix>  Strip .doer/ from history since
@@ -107,6 +109,22 @@ case "$CMD" in
       *) fail_git ;;
     esac
     MSG="$(cat)"
+    # --lint: the delivered message is the given one, and it must pass before anything changes.
+    LINT=""
+    [ "${4:-}" != "--lint" ] || LINT=1
+    if [ -n "$LINT" ]; then
+      SUBJECT="$(printf '%s\n' "$MSG" | head -n 1)"
+      PROBLEMS=""
+      printf '%s' "$SUBJECT" | grep -qE "^${TICKET}: [[:upper:]]" \
+        || PROBLEMS="${PROBLEMS}the subject must be '${TICKET}: ' followed by a capital letter; "
+      AFTER="${SUBJECT#"${TICKET}: "}"
+      [ "${#AFTER}" -le 72 ] || PROBLEMS="${PROBLEMS}the subject is over 72 characters; "
+      ! printf '%s' "$MSG" | grep -qF "$(printf '\xe2\x80\x94')" || PROBLEMS="${PROBLEMS}the message has an em-dash (U+2014); "
+      ! printf '%s\n' "$MSG" | has_coauthor || PROBLEMS="${PROBLEMS}the message has a Co-Authored-By trailer; "
+      ! printf '%s\n' "$MSG" | grep -qiE "generated (with|by) (.*[^[:alnum:]])?(claude|copilot|codex|gpt|AI([^[:alnum:]]|$))|noreply@anthropic\.com|$(printf '\xf0\x9f\xa4\x96')" \
+        || PROBLEMS="${PROBLEMS}the message has an AI attribution; "
+      [ -z "$PROBLEMS" ] || { echo "git-ops.sh squash --lint: ${PROBLEMS%; }" >&2; exit 1; }
+    fi
     HAD_TRAILER=0
     printf '%s\n' "$MSG" | has_coauthor && HAD_TRAILER=1
     STRIPPED_MSG="$(printf '%s\n' "$MSG" | strip_coauthor)"
@@ -121,11 +139,14 @@ case "$CMD" in
     fi
     # A single commit is re-created the same way, not amended: it was made with
     # hooks skipped, and during an amend a hook sees an empty staged diff. It
-    # keeps its own message and author; the stdin message is not used.
+    # keeps its own author and, without --lint, its own message.
+    LAST_MSG=""
     if [ "$COUNT" -eq 1 ]; then
-      LAST_MSG="$(git log -1 --format=%B)" || fail_git
-      LAST_STRIPPED="$(printf '%s\n' "$LAST_MSG" | strip_coauthor)"
-      CLEAN_MSG="$(printf '%s\n' "$LAST_STRIPPED" | git stripspace)" || fail_git
+      if [ -z "$LINT" ]; then
+        LAST_MSG="$(git log -1 --format=%B)" || fail_git
+        LAST_STRIPPED="$(printf '%s\n' "$LAST_MSG" | strip_coauthor)"
+        CLEAN_MSG="$(printf '%s\n' "$LAST_STRIPPED" | git stripspace)" || fail_git
+      fi
       GIT_AUTHOR_NAME="$(git log -1 --format=%an)" || fail_git
       GIT_AUTHOR_EMAIL="$(git log -1 --format=%ae)" || fail_git
       GIT_AUTHOR_DATE="$(git log -1 --format=%aI)" || fail_git

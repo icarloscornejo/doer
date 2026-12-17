@@ -44,6 +44,7 @@ If confidence is low, say so and state what additional evidence (a specific requ
 "plan": {
   "type": "fix",
   "root_cause": "<one paragraph, cites the responsible file:line and the evidence>",
+  "files": [{"path": "<repo-relative, test files included>", "change": "edit | new | delete"}],
   "sibling_behaviors": [{"behavior": "<one-line>", "where": "<File.kt:120-140>", "covered_today": true}],
   "steps": [{"order": 1, "what": "<change>", "where": "<File.kt:120-140>"}],
   "tests": {

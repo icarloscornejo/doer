@@ -8,11 +8,13 @@ For each `metadata.plan.assumptions` entry, mark `VALIDATED`, `INVALIDATED` (wit
 
 ## 2. Capture lessons
 
-Scan the ticket for lesson signals before asking: the loop hit max iterations or needed 3; Stage 4 returned `RETURN_TO_BUILD`; an assumption was INVALIDATED; a security or data-integrity BLOCKER appeared late. Present any candidates (accept by number, `add: <lesson>`, `edit N: <text>`, or `none`); with no signals, ask once: *"Any lesson worth saving for future tickets? Reply with one, or `none`."*
+Read `"${CLAUDE_PLUGIN_ROOT}/lib/helpers/stage-checks.sh" options "<TICKET-ID>"` first. With `lessons: skip` ask nothing and write no lesson: `lessons_captured` is `[]`; go to the step 1 and 2 write at the end of this step.
+
+Otherwise scan the ticket for lesson signals before asking: the loop hit max iterations or needed 3; Stage 4 returned `RETURN_TO_BUILD`; an assumption was INVALIDATED; a security or data-integrity BLOCKER appeared late. Present any candidates (accept by number, `add: <lesson>`, `edit N: <text>`, or `none`); with no signals, ask once: *"Any lesson worth saving for future tickets? Reply with one, or `none`."*
 
 **Classify each accepted lesson.** `scope: general` when the takeaway is about Doer itself (a stage, a rule, a helper, a skill) and stays true with the project's code removed; `scope: project` when it needs the repo it was working on to make sense. When in doubt, `scope: project`. A general lesson also records `stage: <1-5>`, the Doer stage where it happened. Both go in the frontmatter of the lesson file.
 
-Write each accepted lesson to the GLOBAL pool `${CLAUDE_PLUGIN_ROOT}/lessons/{slug}.md` (English, cross-project):
+With a PR, before writing any lesson read "Lesson issues (step 2)" of `05-pr.md`: a re-entry reuses the slugs already prepared. Write each accepted lesson to the GLOBAL pool, `{slug}.md` in the folder `"${CLAUDE_PLUGIN_ROOT}/lib/helpers/lessons.sh" dir` prints (English, cross-project; it survives plugin updates):
 
 ```markdown
 ---
@@ -31,16 +33,7 @@ when_it_applies: <short context>
 
 Reference them in `metadata.lessons_captured` (`[{slug, takeaway, scope, issue}]`). Drafting reads only metadata and `git log/diff`, never the codebase.
 
-**General lessons also reach the Doer repo as a GitHub issue**, so Doer can be repaired from real use. A project lesson stays in the pool and nothing is sent. The lesson file is written before any of this, so a failure here can never lose it, and the issue never blocks the ticket. For each `scope: general` lesson, in order:
-
-1. `"${CLAUDE_PLUGIN_ROOT}/lib/helpers/lesson-issue.py" prepare <lesson file> --out .doer/tickets/<TICKET-ID>/lesson-issue-<slug>.json --deny <word>...`. Deny words: the basename of the git toplevel, the owner and name of `origin`, the ticket id, and the project key of the ticket when it has 3 or more characters. It prints one JSON line.
-2. `action: skip`: with a `stored` field the lesson was already posted on an earlier pass, so record `stored` as the lesson's `issue` and say it was already posted; otherwise say plainly "issue not opened: <reason>", record `not-opened: <reason>` as the lesson's `issue` and keep the lesson. Go to the next lesson.
-3. Otherwise show `title` AND `text` verbatim, exactly as they will be sent, and keep the `sha256` printed with them. Ask one Yes/No `AskUserQuestion` that names the account and the action: "post as @<account> to icarloscornejo/doer: open a new issue" or "post as @<account> to icarloscornejo/doer: comment on #<number>". Only the account lookup and one list of the open issues of that repo, carrying nothing from the lesson, ran before this answer. "Other" and No are a decline: say nothing was sent and record `declined`. An edit means editing the lesson file and running `prepare` again, never editing the prepared JSON by hand.
-4. On Yes: `"${CLAUDE_PLUGIN_ROOT}/lib/helpers/lesson-issue.py" send .doer/tickets/<TICKET-ID>/lesson-issue-<slug>.json --sha <sha256 from step 3>`. It prints `opened <url>`, `commented <url>` or `not-opened: <reason>`; record that line as `issue` (`n/a` for project lessons) and tell the dev.
-
-The lesson only counts as sent once `send` printed `opened` or `commented`. An `unconfirmed` result is never retried: tell the dev to check the repo.
-
-**Re-entering step 2 after a pause or a crash.** First list `.doer/tickets/<TICKET-ID>/lesson-issue-*.json` and `lesson-issue-*.result` and keep every slug found there; never invent a new slug for a lesson already prepared. A `.result` with a final line is that lesson's `issue` and is never sent again; an empty or `attempting` one means an earlier send may have reached GitHub, so tell the dev to check the repo and send nothing. The `.result` files stay in `.doer/`; the `lesson-issue-*.json` files are deleted after the write below.
+**With a PR** (`metadata.no_pr` false), general lessons also reach the Doer repo: follow "Lesson issues (step 2)" of `05-pr.md`. With no PR, record `issue: "not-opened: no PR"` and send nothing.
 
 Persist steps 1 and 2 together in ONE `metadata.sh write`: `metadata.assumptions_validation` and `metadata.lessons_captured`, after every prompt above has finished.
 
@@ -60,7 +53,11 @@ Draft `metadata.summary`: one paragraph in English (what was delivered, what act
 
 In no-PR mode (`metadata.no_pr` is true) read "PR-ready" as: one commit on top of the base branch. Everything else in this step runs as written.
 
-The dev squashes the per-stage commits into one PR-ready commit. Draft THREE candidates,
+Read `"${CLAUDE_PLUGIN_ROOT}/lib/helpers/stage-checks.sh" options "<TICKET-ID>"` first.
+
+**`commit_message: single`.** Draft ONE message in the format below (no three candidates, no question, never ask): validate the subject after `<TICKET-ID>: ` and the body with `vocab-guard.sh`, persist it to `metadata.commit_message`, run the squash gate, and on a clean gate squash with `git-ops.sh squash <base> <TICKET-ID> doer --lint` (no squash question). A lint exit 1 names what is wrong and changed nothing: fix the message yourself, persist it again and retry. The rest of this step (gate, squash outcomes) applies as written.
+
+**`commit_message: choose`.** The dev squashes the per-stage commits into one PR-ready commit. Draft THREE candidates,
 each `<TICKET-ID>: <Subject ≤72 chars>` with the subject starting uppercase, specific to the actual change, in plain business
 language. Each candidate takes a genuinely different angle (the user-visible behavior, the
 component changed, the problem solved), not rewordings of the same sentence. Validate all
@@ -98,15 +95,9 @@ Never append a `Co-Authored-By` trailer to any candidate; `git-ops.sh squash` st
 
 ## 6. PR description
 
-**No-PR.** When `metadata.no_pr` is true, do not detect templates, dispatch the writer or ask for approval: narrate one line, "PR description skipped: this ticket has no PR", and persist the literal `"skipped"` to `metadata.pr_description` with one `metadata.sh write`, the same way a `skip` reply does below. Then go to step 7. Step 8's self-check reads the saved field, so it must be written here.
+**No-PR.** When `metadata.no_pr` is true, do not detect templates, dispatch the writer or ask for approval: narrate one line, "PR description skipped: this ticket has no PR", and persist the literal `"skipped"` to `metadata.pr_description` with one `metadata.sh write`, the same way a `skip` reply does. Then go to step 7. Step 8's self-check reads the saved field, so it must be written here.
 
-Auto-detect a template:
-```bash
-"${CLAUDE_PLUGIN_ROOT}/lib/helpers/git-checks.sh" pr-templates
-```
-One found → use it; several → ask which; none → ask the dev to paste one, or reply `default` (Summary / Changes / How to test / Verification / Notes) or `skip`.
-
-Dispatch a PR-description writer Agent with `model: "haiku"` on every dispatch of this writer, rewrite rounds included (it only turns inlined text into text: it writes no code and judges none; every other dispatch inherits the session model). If the whole inlined prompt would pass 100 KB (about 33k tokens of ordinary prose, which with the roughly 38k fixed tokens of any subagent stays under the 100k-token long-prompt threshold), omit `model` and never trim the input. (Read budget 0; inline a user-facing AC projection, `{"in_scope": metadata.ac.in_scope, "out_of_scope": metadata.ac.out_of_scope.map(text)}`, never the full `metadata.ac` object, plus `metadata.changelog`, `metadata.summary`, and a verification summary where every AC verdict is already translated into the behavior it describes). The projection deliberately excludes `candidates`, `merged`, `source_map`, `discarded_intake_items`, and `self_review`: none of Stage 1's internal provenance belongs in a PR description, and every one of those fields can carry an `O-`/`C-`/`OOS-`/`Q-`/`R<n>-F<m>` identifier. Rules for the output: fill every template section (`> N/A for this ticket.` where not applicable), preserve headings and directives verbatim, terse prose + bullets, no em-dashes, no internal labels (no `AC-N` or any of Stage 1's other internal ID families `O-`/`C-`/`OOS-`/`Q-`/`R<n>-F<m>`, no `PROTOLOG`/`REPLAY`/`DOER`, no stage names, no literal `doer`). Validate with `vocab-guard.sh` (same as step 5) before presenting; scrub or regenerate on a match. Present wrapped in a four-backtick fence (four backticks on their own line before and after) so the description's own markdown, including any triple-backtick blocks inside it (e.g. a "How to test" snippet), renders literally in chat and copies verbatim. Then ask a plain-chat question ("keep it as is, or want changes?") and **end the turn there** (`lib/narration.md` turn boundary 4); never `AskUserQuestion` for this. Persisting `metadata.pr_description` before the dev's reply is prohibited. On requested changes, rewrite, re-validate with `vocab-guard.sh`, re-present, and ask again, as many rounds as needed. Only an explicit ok (or `skip`) unlocks persisting: on ok, `metadata.sh write` the approved text to `metadata.pr_description`; on `skip`, persist the literal `"skipped"` the same way.
+With a PR, follow "PR description (step 6)" of `05-pr.md`.
 
 ## 7. History cleanup
 

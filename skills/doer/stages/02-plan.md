@@ -1,10 +1,14 @@
-# Stage 2. Plan (Native Plan Mode)
+# Stage 2. Plan
 
-**Goal:** a structured implementation plan persisted into `metadata.plan`, designed in Claude Code's native plan mode so the dev approves it before any code exists. No sub-agent, no loop. No commit (only `.doer/` writes).
+**Goal:** a structured implementation plan persisted into `metadata.plan`, approved before any code exists (by the dev in plan mode, or by a crosscheck of a plan file). No sub-agent, no loop. No commit (only `.doer/` writes).
 
-## Step 1. Enter plan mode
+## Step 1. Write and approve the plan
 
-Call `EnterPlanMode`. Inside it, use only read-only tools (`Read`/`Grep`/`Glob`), never `Bash`: plan mode does not inherit the session's own permission mode, so a `Bash` call in here prompts for approval on every invocation and turns the stage into a click-through instead of a one-shot.
+Read `"${CLAUDE_PLUGIN_ROOT}/lib/helpers/stage-checks.sh" options "<TICKET-ID>"`.
+
+**`plan_mode: file`.** Never enter plan mode. Do items 1-4 below with read-only tools, write the plan of item 5 to `.doer/tickets/<TICKET-ID>/plan.md`, and run the `plan-mode-crosscheck:crosscheck` skill on that file. Approve with 0 CRITICAL or HIGH findings, folding MEDIUMs in without another round; at most 3 rounds, then stop and report. Run rules that say otherwise about rounds win. Without that skill installed, show the plan in chat and ask. Then Step 2.
+
+**`plan_mode: native`.** Call `EnterPlanMode`. Inside it, use only read-only tools (`Read`/`Grep`/`Glob`), never `Bash`: plan mode does not inherit the session's own permission mode, so a `Bash` call in here prompts for approval on every invocation and turns the stage into a click-through instead of a one-shot.
 
 1. Re-read `metadata.ac` and `metadata.intake`; read the lesson files listed in `ac.applicable_lessons` in full.
 2. Explore the codebase relevant to the ticket (read budget: ~10 source files; grep freely via the `Grep` tool).
@@ -34,7 +38,7 @@ After approval, translate the approved plan into the `metadata.plan` shape (held
 printf '%s' '<plan-object-from-Step-2>' | "${CLAUDE_PLUGIN_ROOT}/lib/helpers/stage-checks.sh" plan "<TICKET-ID>"
 ```
 
-Files (every `change: "edit" | "delete"` path exists, every `change: "new"` path does not), coverage (every `AC-N` in `metadata.ac.in_scope` appears in at least one `tests[].covers`), and assumptions (every non-null `check` run from the repo root, 10s timeout each, recorded `pass | fail | skipped`) all in one call, against the plan object exactly as it will be persisted in Step 4. Exit 0: advance. Exit 1: fix trivial file/coverage mismatches in place and re-run; a `fail` on a high-risk assumption goes back to the dev before proceeding, re-open plan mode only if it invalidates the approach; low/medium failures are narrated and recorded as-is. Then run the gate-check of `SKILL.md` ("Hard stops") for the gate `plan`: `--failed plan` when the check exited 1, then `budget`; any exit 1 runs `stop` and ends the turn. The plan is not persisted yet at this point, so a stop here records no plan and the next run starts Stage 2 again.
+Files (every `change: "edit" | "delete"` path exists, every `change: "new"` path does not), coverage (every `AC-N` in `metadata.ac.in_scope` appears in at least one `tests[].covers`), and assumptions (every non-null `check` run from the repo root, 10s timeout each, recorded `pass | fail | skipped`) all in one call, against the plan object exactly as it will be persisted in Step 4. Exit 0: advance. Exit 1: fix trivial file/coverage mismatches in place and re-run; a `fail` on a high-risk assumption goes back to the dev before proceeding, re-open plan mode only if it invalidates the approach; low/medium failures are narrated and recorded as-is. Then run the gate-check of `SKILL.md` ("Hard stops") for the gate `plan` (one `transition` call, `--failed plan` when the check exited 1); exit 1 ends the turn. The plan is not persisted yet at this point, so a stop here records no plan and the next run starts Stage 2 again.
 
 ## Step 4. Finalize
 
@@ -48,7 +52,6 @@ Not part of the plan-mode steps. A mechanical step becomes a script only if, mea
 |---|---|---|---|---|
 | Orchestrator runs the repo suite directly (Stage 1 prior work, Stage 3 exit gate, bugfix full relevant suite) | about 70 KB per run | yes | n/a | convert with `bounded.sh run` |
 | Bugfix check that bug tests fail and regression tests pass | a handful of named tests | no | n/a | keep: `failed` is the expected outcome and each test is confirmed by name |
-| Suite run by the code-writer | inside its Agent | n/a | n/a | not the orchestrator's context |
 | The pre-review check | blockers JSON | no | n/a | already a script |
 | Code searches in this stage | median far below 8,000 | rare | no | keep: Bash is forbidden here |
 | Reading logs or large files | largest about 13,000 | borderline | no | keep: Read with offset and limit |

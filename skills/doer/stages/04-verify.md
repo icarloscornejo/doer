@@ -4,6 +4,8 @@
 
 ## Always ask (never auto-skip)
 
+A configured skip (`skip_stages`) is recorded by the transition check before this file is ever read; once you are here, Stage 4 is not configured away.
+
 Classify the diff first (UX only, not a skip decision):
 ```bash
 "${CLAUDE_PLUGIN_ROOT}/lib/helpers/git-checks.sh" classify-diff <base>

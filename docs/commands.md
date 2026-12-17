@@ -43,13 +43,20 @@ To update the plugin: `/plugins` panel, `wk`, Update now; or
   plain bullet instead), and detects pre-existing work (plan, tests or code you
   already had skip you ahead).
 - **Stage 2** designs the plan in Claude Code's plan mode; your approval is the
-  gate. Assumptions get mechanical pre-flight checks.
-- **Stage 3** is the doer and reviewer loop (max 3 iterations): the test-writer
-  derives failing tests from the Given/When/Then scenarios (tests-first) or adds
-  regression tests alongside a trivial change (code-first), the code-writer
-  makes them pass, and a reviewer returns findings in 4 buckets (BLOCKER,
-  AUTO_FIX, SUGGESTION, INFO); the stage exits only with the full suite green.
-- **Stage 4** never auto-skips: it always asks, then instruments the vertical
+  gate. With `--no-pr` (or `plan_mode: file` in the run rules) it writes the plan
+  to a file and crosschecks it instead. Assumptions get mechanical pre-flight checks.
+- **Stage 3** is the doer and reviewer loop (max 3 iterations): failing tests
+  from the Given/When/Then scenarios first (or regression tests alongside a
+  trivial change), then the code, and a reviewer that returns findings in 4
+  buckets (BLOCKER, AUTO_FIX, SUGGESTION, INFO); the stage exits only with the
+  full suite green. With `--no-pr` a diff under 40 lines with a clean
+  pre-review gets no reviewer (`review_skip_lines`).
+- **Lessons** live in `WK_LESSONS_DIR`, else `~/.claude*/wk/lessons`;
+  `lessons: skip` in the run rules asks no lesson question.
+- **Skipping Stage 4 everywhere:** `lib/helpers/preferences.sh set-skip-stages 4`
+  (global), `"skip_stages": [4]` in `.doer/config.json` (per project) or a
+  `skip_stages: [4]` line in a ticket's run rules; `""` clears the global one.
+- **Stage 4** otherwise never auto-skips: it always asks, then instruments the vertical
   slice with `protologs`, you exercise the ACs on device, an analyzer maps logs
   to verdicts, and cleanup is verified.
 - **Stage 5** validates assumptions, captures lessons into the global pool,

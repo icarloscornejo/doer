@@ -12,7 +12,7 @@ description: >-
   branch that merges straight to its base branch: no PR description, and the closing line
   says merge and push. For bug triage from a Jira ticket use /wk:bugfix instead.
   For locale or Jira config use /wk:setup, /wk:locale, or /wk:jira instead.
-version: 7.33.0
+version: 7.35.0
 user-invocable: true
 allowed-tools: [Read, Write, Edit, Grep, Glob, Bash, AskUserQuestion, Agent, Skill, EnterPlanMode, ExitPlanMode]
 ---
@@ -47,7 +47,7 @@ Executes a single ticket end-to-end on a feature branch: 5 sequential stages, a 
 | Resume flow | `${CLAUDE_PLUGIN_ROOT}/skills/doer/stages/_resume.md` |
 | Aux commands (`status`, `list`, `cleanup-history`) | `${CLAUDE_PLUGIN_ROOT}/skills/doer/stages/_commands.md` |
 
-**Stage transition rule.** Every stage transition and every resume runs the Transition Sync (`lib/sync.md`) as its first action, unconditionally: re-read `metadata.json`, then read ONLY the file for the current stage. One stage file resident at a time; this keeps peak context bounded and re-hydrates instructions after any compaction. A finished stage auto-proceeds to N+1 in the same turn; stopping between stages without an explicit pause is a sync violation, not a resting point.
+**Stage transition rule.** Every stage transition and every resume runs the Transition Sync (`lib/sync.md`) as its first action, unconditionally: re-read `metadata.json`, run the transition check, then read ONLY the file for the current stage (on a resume the stage file is read only at `_resume.md` step 7, after that check). One stage file resident at a time; this keeps peak context bounded and re-hydrates instructions after any compaction. A finished stage auto-proceeds to N+1 in the same turn; stopping between stages without an explicit pause is a sync violation, not a resting point.
 
 ## Entry-point dispatch
 
@@ -67,26 +67,28 @@ Every `/doer ...` invocation, in order:
 
 **Implicit activation:** natural language ("keep going", "pause here") with an active ticket (`status == "in_progress"` under `./.doer/tickets/*/metadata.json`) is a directive to the orchestrator, not a new query. There is no `pause` command: state persists after every Agent return; `stop` / `wait` / `hold on` halts, anything else resumes, except while `.stop` is set (see "Hard stops": a bare `ok` only repeats the blocker).
 
-**Stages cannot be skipped manually.** The only skip path is Stage 1's pre-existing-work detection; the orchestrator decides.
+**Stages cannot be skipped manually.** The skip paths are Stage 1's pre-existing-work detection and a configured Stage 4 skip (`skip_stages`, recorded by `transition`, never by hand).
 
 ## Hard stops
 
 A run stops on its own, and says why, instead of burning time and money. Claude Code has no turn or USD limit Doer can set from inside a session, so the checks run at the stage boundaries (Transition Sync, `lib/sync.md`, and step 5.5 of `_resume.md`) and after each gate run; a stop takes effect at the next check. The reasons are exactly `budget`, `repeated-failure`, `credential-missing` and `scope`. The budget (`max_turns`, `max_usd`, `timeout_minutes`) comes from the ticket's `run-rules.md`, then the `budget` block of `.doer/config.json`, then the built-in 300 / 20 / 240 (`lib/state.md`).
 
-**gate-check.** After a gate run (Stage 2 `stage-checks.sh plan`; Stage 3 `pre-review`, and the exit-gate suite), each command on its own, never piped or chained:
-1. `"${CLAUDE_PLUGIN_ROOT}/lib/helpers/stage-checks.sh" streak "<TICKET-ID>" <gate> --failed <keys> --missing <keys>`. The gates are `plan`, `suite` and `pre-review`; the key of `plan` and `suite` is the gate name and the keys of `pre-review` are `pre-review:<blocker kind>` (`tests`, `lint`, `typecheck`, `scope`, `secrets`, `ac-leak`, `weakened-tests`). Pass every kind with a BLOCKER as failed. A command that is not set is passed as missing, mapped `test_command` to `pre-review:tests`, `lint_command` to `pre-review:lint` and `typecheck_command` to `pre-review:typecheck`.
-2. Stage 3 only: `"${CLAUDE_PLUGIN_ROOT}/lib/helpers/stage-checks.sh" scope "<TICKET-ID>" "<base>"`. Exit 2 means the base is unusable or git failed; no plan files at all is a skip, not a stop.
-3. `"${CLAUDE_PLUGIN_ROOT}/lib/helpers/stage-checks.sh" budget "<TICKET-ID>"`.
+**gate-check.** After a gate run (Stage 2 `stage-checks.sh plan`; Stage 3 `pre-review`, and the exit-gate suite), ONE call, on its own, never piped or chained: `"${CLAUDE_PLUGIN_ROOT}/lib/helpers/stage-checks.sh" transition "<TICKET-ID>" <gate>`, with `<gate>` one of `plan`, `suite`, `pre-review`:
+- `plan`: add `--failed plan --error "<text>"` when the check exited 1 (the text: `files_missing`, `files_unexpected`, `ac_uncovered` and failed high-risk assumption ids).
+- `suite`: add `--failed suite --error "<text>"` when the suite failed (the text: the `bounded.sh` `status:`, exit code and `fails:` line).
+- `pre-review`: add `--base "<base>" --result <file holding the pre-review JSON>`. It derives the keys itself (`pre-review:<blocker kind>` as failed; a command in `missing[]` as missing, `test_command` to `pre-review:tests`, `lint_command` to `pre-review:lint`, `typecheck_command` to `pre-review:typecheck`) and takes the stored error from the chosen key only.
 
-Run all three before acting on the gate result. If any exits 1, call `stop` at most once, for the first in the order budget, scope, repeated-failure: `"${CLAUDE_PLUGIN_ROOT}/lib/helpers/stage-checks.sh" stop "<TICKET-ID>" <reason> --check <name> --error "<text>" --detail "<text>"` (scope adds `--base "<base>"`, a repeated-failure adds `--streak-keys <keys>` with the keys `streak` printed). `--check` carries the key (`pre-review:tests`, `max_usd`, the credential variable name). The `--error` text is the gate's own message: for `plan` the helper's `files_missing`, `files_unexpected`, `ac_uncovered` and failed high-risk assumption ids; for `pre-review` the `detail` of the blocker whose key is the `--check` and of no other; for the suite the `bounded.sh` `status:`, exit code and `fails:` line. Never put the diff text of a `secrets`, `ac-leak` or `weakened-tests` finding in `--error` or `--detail`: `stop` replaces both with `withheld: diff text` for those checks, and nothing else of them is stored or posted. Then narrate the blocker and end the turn. Exit 2 means stop and report, never clear, for every command in this section ("exit 2 means stop and report").
+It runs recheck, budget, credentials, the failure streak and (with `--base`) scope, then records at most one `stop`, the first of budget, credential-missing, scope, repeated-failure. A `secrets`, `ac-leak` or `weakened-tests` error is stored and posted as `withheld: diff text`. Exit 1: narrate the blocker and end the turn. Exit 2 means stop and report, never clear ("exit 2 means stop and report"); Exit 2 means the base is unusable or git failed when `--base` was given.
 
-**Stage entry.** `lib/sync.md` and step 5.5 of `_resume.md` run, each on its own, `"${CLAUDE_PLUGIN_ROOT}/lib/helpers/stage-checks.sh" recheck "<TICKET-ID>"` (clears a stop whose cause is gone, exit 1 narrates it and never calls `stop`), then `budget`, then `"${CLAUDE_PLUGIN_ROOT}/lib/helpers/stage-checks.sh" credentials "<TICKET-ID>"` (a ticket tracked in Jira whose token variable, or `jira_auth_email` on Atlassian Cloud, is missing); an exit 1 from `budget` or `credentials` calls `stop` once. Stage 5 is checked at its entry and on a resume, not inside it.
+**Stage entry.** `lib/sync.md` and step 5.5 of `_resume.md` run `"${CLAUDE_PLUGIN_ROOT}/lib/helpers/stage-checks.sh" transition "<TICKET-ID>" entry` once (it covers a Jira ticket whose token variable, or `jira_auth_email` on Atlassian Cloud, is missing). Stage 5 is checked at its entry and on a resume, not inside it. The single commands `recheck`, `budget`, `credentials`, `streak`, `scope` and `stop` stay available; a `"${CLAUDE_PLUGIN_ROOT}/lib/helpers/stage-checks.sh" stop` by hand is never needed after `transition`, and `"${CLAUDE_PLUGIN_ROOT}/lib/helpers/stage-checks.sh" recheck "<TICKET-ID>"` is how the dev retries a cleared cause. `stop` is called at most once per gate-check.
+
+**Run options.** `"${CLAUDE_PLUGIN_ROOT}/lib/helpers/stage-checks.sh" options "<TICKET-ID>"` prints `commit_message`, `skip_stages`, `gate_lock` and `pre_review_is_gate` (`lib/state.md`, "Run options"); stages read it instead of parsing run rules.
 
 **Clearing a stop.** While `.stop` is set a bare `ok`, an empty reply or an unrelated comment only repeats the blocker and how to clear it; `recheck` runs on `/doer <ID>` or on the dev's explicit instruction to retry. A budget stop clears when the limit is raised in `run-rules.md` (the timeout counts from `created_at`, so a long pause needs it too); a credential stop when the variable is exported; a scope stop by reverting the files and committing the revert as `doer(<TICKET-ID>): revert out-of-scope <path>` (the check reads `base...HEAD`, an uncommitted revert is invisible), or, on the dev's explicit instruction, by one `metadata.sh write` that does append `{path, change: "edit", reason}` to `plan.files`; then `recheck`. A repeated-failure stop clears without a re-run and resets only its gate. The Jira comment on a stop is authorized by the ticket's own criterion (Jira configured, token present, the ticket's `source_url` on the configured Jira); otherwise the stop is only recorded.
 
 ## Agent invocation contract
 
-Sub-agents receive the relevant `metadata.json` slices inlined in their prompt (no sidecar reads), write real artifacts directly to the working tree, and return JSON with a `changelog_appendix` plus stage-specific output. Doer agents also return `{"status": "success" | "failed", "summary": "<one line>"}`. Sub-agents never call `AskUserQuestion`; the orchestrator is the sole user-facing voice. Heavy artifact work (planning happens in plan mode; test/code writing, reviewing, log analysis go through Agent) is delegated; the orchestrator itself only does state reads/writes (via `lib/helpers/metadata.sh`, never a direct `Edit`/`Write` on `metadata.json`), deterministic validation, narration, and transitions.
+Sub-agents receive the relevant `metadata.json` slices inlined in their prompt (no sidecar reads), write real artifacts directly to the working tree, and return JSON with a `changelog_appendix` plus stage-specific output. Doer agents also return `{"status": "success" | "failed", "summary": "<one line>"}`. Sub-agents never call `AskUserQuestion`; the orchestrator is the sole user-facing voice. Reviewing and log analysis go through Agent; planning (plan mode or a plan file, `02-plan.md`) and writing tests and code happen in the orchestrator; the orchestrator itself only does state reads/writes (via `lib/helpers/metadata.sh`, never a direct `Edit`/`Write` on `metadata.json`), deterministic validation, narration, and transitions.
 
 ## Error handling
 

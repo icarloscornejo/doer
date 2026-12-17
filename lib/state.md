@@ -84,11 +84,11 @@ The Jira keys are read and written only through `lib/helpers/jira.sh` (`set-url`
 
 Read and written only through `lib/helpers/entrypoints.sh` (`match`, `list`, `save`, `forget`). Per-repo, used by `skills/bugfix/SKILL.md` Stage 3 to recover and offer known investigation entry points for a topic the dev has already mapped in a previous ticket. `captured_from` accumulates the ticket keys that confirmed or extended the entry; a path is validated (`test -f`) at recovery time and dropped/flagged if it no longer exists, since staleness here means the file moved or was renamed, not that the skill's pipeline shape changed.
 
-This is a **different mechanism** from the cross-project lessons pool (`${CLAUDE_PLUGIN_ROOT}/lessons/{slug}.md`): a lesson is narrative (`What happened / Why it matters / Takeaway`) and applies across any repo; an entry point is a structured topic-to-file-path mapping that is only ever valid in this exact checkout, so it lives per-repo in `.doer/`, not in the plugin install.
+This is a **different mechanism** from the cross-project lessons pool (`{slug}.md` in the folder `lessons.sh dir` prints): a lesson is narrative (`What happened / Why it matters / Takeaway`) and applies across any repo; an entry point is a structured topic-to-file-path mapping that is only ever valid in this exact checkout, so it lives per-repo in `.doer/`, not in the plugin install.
 
 ## Lessons pool and lesson issues
 
-`${CLAUDE_PLUGIN_ROOT}/lessons/{slug}.md` keeps its shape (slug, captured_from, captured_at, skill_version, when_it_applies, then What happened / Why it matters / Takeaway) plus two frontmatter lines written at capture (`05-wrapup.md` step 2): `scope: general|project` and, for a general lesson only, `stage: <1-5>`. A lesson without `scope` (every lesson saved before 7.21.0) is a project lesson. `lessons.sh` only reads `skill_version`, so the new lines change nothing for pruning, and `lessons.sh find` leaves the frontmatter out of its match.
+A lesson is `{slug}.md` in `WK_LESSONS_DIR`, else `${CLAUDE_CONFIG_DIR:-$HOME/.claude}/wk/lessons` (the first use copies what the installed plugin versions still hold). It keeps its shape (slug, captured_from, captured_at, skill_version, when_it_applies, then What happened / Why it matters / Takeaway) plus two frontmatter lines written at capture (`05-wrapup.md` step 2): `scope: general|project` and, for a general lesson only, `stage: <1-5>`. A lesson without `scope` (every lesson saved before 7.21.0) is a project lesson. `lessons.sh` only reads `skill_version`, so the new lines change nothing for pruning, and `lessons.sh find` leaves the frontmatter out of its match.
 
 A `general` lesson (about Doer itself) is also reported as an issue on github.com/icarloscornejo/doer by `lib/helpers/lesson-issue.py`, with the user's own `gh` login and only after the user sees the exact text and says yes. `prepare` writes `.doer/tickets/<ID>/lesson-issue-<slug>.json` (action, repo, slug, stage, skill_version, account, number, title, text, sha256), `send` posts exactly that document and writes `lesson-issue-<slug>.json.result`. The privacy gate refuses fenced or inline code, @mentions (and emails), IP addresses, file paths (any token with a slash, bar a few prose pairs), ticket keys, URLs other than the Doer repo, hostnames, bare file names (`config.yml`, `.env`, `archive.001`, unless the whole token is the name of a file under Doer's own lib, skills or hooks) and the deny words the caller passes; `UTF-8` and Doer's own `AC-n` and `OOS-n` labels are not ticket keys. Known limits: a project whose key is `AC` leaks its other `AC-n` keys, and the gate refuses more than it must (every `::`, `@Test`, `Node.js`, `2.5s`, `client/server`). Duplicates are found only when the whole body of an open issue is in the format the helper writes (optional Context, the known sections in order, the Doer version and stage line, then `Lesson id: doer-lesson-<slug>` last), so a hand-written issue that copies the marker line is not a duplicate; the marker is still not authenticated, and an issue that copies the full format matches (best effort across machines); no label is used. A lesson with no section text is not reported. `metadata.lessons_captured` entries are `{slug, takeaway, scope, issue}` where `issue` is `opened <url>`, `commented <url>`, `declined`, `not-opened: <reason>` or `n/a`.
 
@@ -111,8 +111,7 @@ A `general` lesson (about Doer itself) is also reported as an issue on github.co
               "prior_work": {"exists": false}, "tracker": null},
   "ac": {"in_scope": ["AC-1: ..."], "candidates": [], "out_of_scope": [], "open_questions_resolved": [],
           "merged": [], "source_map": [], "discarded_intake_items": [],
-          "applicable_lessons": [], "self_review": {"ran": true, "rounds": 1, "findings": [],
-          "dev_accepted": [], "dev_rejected": []}},
+          "applicable_lessons": [], "self_review": {"ran": false, "reason": "disabled"}},
   "plan": {"files": [], "steps": [], "tests": [], "risks": [], "assumptions": []},
   "stages": {
     "1": {"name": "ac",     "status": "pending"},
@@ -187,6 +186,24 @@ Optional `test_weakening_justifications`: an array of `{path, line_text, reason}
 
 Since 7.9.0, each `ac.source_map` row also carries `origins` (the ticket bullet(s) it came from, with section), `added_by` (which self-review finding or dev edit introduced it, if not from Step 5), and `fidelity` (how well the landed AC restates it). Tickets created before 7.9.0 have `source_map` rows without these fields; `01-ac.md`'s Present renders them with Section `unknown` and Fidelity `unreviewed`, which counts as needing attention.
 
+## Run options (stage-checks.sh options)
+
+`options` resolves them once, from key lines of `.doer/tickets/<ID>/run-rules.md` (`key: value`), then defaults:
+
+| Key | Values | Default |
+|---|---|---|
+| `commit_message` | `single`, `choose` | `single` when `no_pr`, else `choose` |
+| `skip_stages` | `[4]` (only Stage 4); run-rules, `.doer/config.json` or the global preferences (`preferences.sh set-skip-stages 4`) | none |
+| `plan_mode` | `file` (Stage 2 writes `plan.md` and crosschecks it), `native` (plan mode) | `file` when `no_pr`, else `native` |
+| `review_skip_lines` | Stage 3 dispatches no reviewer for a diff under this many lines with a clean pre-review; `0` never skips | `40` when `no_pr`, else `0` |
+| `lessons` | `ask`, `skip` (Stage 5 asks nothing and captures none) | `ask` |
+| `gate_lock` | a command that runs another command, such as `bash /path/gate-lock.sh` | none |
+| `pre_review_is_gate` | `true`: Stage 3 runs the suite once, in the final-HEAD `pre-review` | `false` |
+
+A skipped Stage 4 has `skipped_acknowledged_by` `config` or `run-rules` (never `dev`), set by `metadata.sh skip-stage4`.
+
+`metadata.sh init` stamps `created_at` itself (UTC, `YYYY-MM-DDTHH:MM:SSZ`), whatever the input says; `budget` parses it with the date parser of `cost.sh` (offsets and fractions too). `cost.sh record` adds `crosscheck_usd` (the `claude` / `codex` audits of this repo's directory since `created_at`, from the crosscheck `metrics.jsonl`) when above 0; `max_usd` checks `total_usd + crosscheck_usd`. A limit line of `run-rules.md` that does not parse is warned about and listed in `ignored`.
+
 ## Hard stops state (stage-checks.sh budget, streak, credentials, scope, stop, recheck)
 
 `intake.tracker.kind` is the literal `"jira"` for a ticket fetched from Jira (the hard-stop checks compare it case-insensitively); `source_id` is the Jira key used for the comment and `source_url` must equal `<base_url>/browse/<source_id>` for the comment to be posted.
@@ -227,7 +244,7 @@ A check that cannot run is a failure, never a pass: a stage and status pair outs
 | 1 ac | `completed_at`, `metadata.ac` populated | n/a |
 | 2 plan | `completed_at`, `metadata.plan` populated | n/a |
 | 3 build | `completed_at`, `iterations`, `loop_outcome`, `metadata.last_green_sha` | n/a (never skipped) |
-| 4 verify | `completed_at`, `ac_verdicts`, `recommendation`, `evidence`, `anomalies`, `rationale`; see "Stage 4 payload" below | `skipped_reason`, `skipped_acknowledged_by = "dev"` |
+| 4 verify | `completed_at`, `ac_verdicts`, `recommendation`, `evidence`, `anomalies`, `rationale`; see "Stage 4 payload" below | `skipped_reason`, `skipped_acknowledged_by` = `dev`, `config` or `run-rules` |
 | 5 wrapup | `completed_at`, `metadata.summary`, `metadata.commit_message`, `metadata.pr_description` (or `"skipped"`), `metadata.cost` (an object with a `status`) | n/a |
 
 ### Stage 4 payload

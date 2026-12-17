@@ -333,5 +333,145 @@ echo '{"budget": ' > .doer/config.json
 hs_run recheck HS-1
 assert_eq "recheck: a check that exits 2 makes recheck exit 2 and changes nothing" "2:true" "$HS_RC:$(hs_state '.stop != null')"
 
+# --- DOER-18: stamped dates, ignored lines, run options, transition, gate lock ---
+hs_state_set() { jq "$1" .doer/tickets/HS-1/metadata.json > m.tmp && mv m.tmp .doer/tickets/HS-1/metadata.json; }
+hs_git() { git init -q -b main . && git config user.email t@example.com && git config user.name t && echo a > a.txt && git add a.txt && git commit -q -m base && git checkout -q -b feat; }
+
+for created in '2026-12-01T00:00:00+00:00' '2026-12-01T00:00:00.750Z'; do
+  hs_new "date-$created"
+  hs_state_set ".created_at = \"$created\""
+  hs_run budget HS-1
+  assert_eq "budget: created_at $created is measured" "true" "$(printf '%s' "$HS_OUT" | jq -r '.usage.minutes | . == 9 or . == 10')"
+done
+
+hs_new ignored-line
+hs_rules '- max_usd: 50 dollars' '- timeout_minutes: 600'
+hs_run budget HS-1
+assert_eq "budget: a key line with trailing text lands in ignored" "max_usd 20" "$(printf '%s' "$HS_OUT" | jq -r '"\(.ignored[0].key) \(.limits.max_usd)"')"
+assert_eq "budget: and it warns on stderr" "yes" "$(grep -q 'warning.*max_usd' "$HS_DIR/stderr.txt" && echo yes || echo no)"
+
+hs_new crosscheck-spend
+export FAKE_COST_JSON='{"status":"known","total_usd":18,"crosscheck_usd":3,"by_stage":{}}'
+hs_run budget HS-1
+assert_eq "budget: max_usd checks total_usd plus crosscheck_usd" "1:21" "$HS_RC:$(printf '%s' "$HS_OUT" | jq -r '.usage.usd')"
+hs_run stop HS-1 budget --check max_usd
+assert_eq "stop: stores the figure the budget compared" "21" "$(hs_state '.stop.cost_usd')"
+
+hs_new options-default
+hs_run options HS-1
+assert_eq "options: by hand keeps today's flow" '{"commit_message":"choose","plan_mode":"native","review_skip_lines":0,"lessons":"ask","skip_stages":[],"skip_by":null,"gate_lock":null,"pre_review_is_gate":false}' "$(printf '%s' "$HS_OUT" | jq -c .)"
+hs_state_set '.no_pr = true'
+hs_run options HS-1
+assert_eq "options: --no-pr defaults to single message, plan file and a reviewer size skip" "single file 40" "$(printf '%s' "$HS_OUT" | jq -r '"\(.commit_message) \(.plan_mode) \(.review_skip_lines)"')"
+hs_rules 'commit_message: choose' 'gate_lock: bash /x/gate-lock.sh' 'pre_review_is_gate: true'
+hs_run options HS-1
+assert_eq "options: run-rules lines win" "choose|bash /x/gate-lock.sh|true" "$(printf '%s' "$HS_OUT" | jq -r '"\(.commit_message)|\(.gate_lock)|\(.pre_review_is_gate)"')"
+
+hs_new options-skip
+printf '{"skip_stages":[4,2]}' > .doer/config.json
+hs_run options HS-1
+assert_eq "options: config skips stage 4, other stages are ignored" '[4] config' "$(printf '%s' "$HS_OUT" | jq -r '"\(.skip_stages|tojson) \(.skip_by)"')"
+hs_rules 'skip_stages: [4]'
+hs_run options HS-1
+assert_eq "options: run-rules is the source when it lists the stage" "run-rules" "$(printf '%s' "$HS_OUT" | jq -r '.skip_by')"
+rm .doer/config.json .doer/tickets/HS-1/run-rules.md
+"$PREFS_SH" set-skip-stages 4 > /dev/null 2>&1
+hs_run options HS-1
+assert_eq "options: the global preferences skip stage 4 by config" '[4] config' "$(printf '%s' "$HS_OUT" | jq -r '"\(.skip_stages|tojson) \(.skip_by)"')"
+"$PREFS_SH" set-skip-stages "" > /dev/null 2>&1
+
+hs_new skip-entry
+hs_state_set '.current_stage = 4 | .stages = {"4":{"status":"pending"}}'
+hs_run transition HS-1 entry
+assert_eq "transition entry: without config stage 4 stays" "0:4" "$HS_RC:$(hs_state '.current_stage')"
+printf '{"skip_stages":[4]}' > .doer/config.json
+hs_run transition HS-1 entry
+assert_eq "transition entry: reports the skipped stage" "0:4" "$HS_RC:$(printf '%s' "$HS_OUT" | jq -r '.skipped_stage')"
+assert_eq "transition entry: records the skip with its source and moves to stage 5" "5 skipped config" \
+  "$(hs_state '"\(.current_stage) \(.stages["4"].status) \(.stages["4"].skipped_acknowledged_by)"' | tr -d '"')"
+assert_eq "status: names the config skip" "yes" "$("$METADATA_SH" status HS-1 | grep -q 'Stage 4 skipped by config' && echo yes || echo no)"
+
+hs_new order
+hs_git; echo c > c.txt; git add c.txt && git commit -q -m unplanned
+hs_state_set '.run.streaks = {"suite":2}'
+export FAKE_COST_JSON='{"status":"known","total_usd":99,"by_stage":{}}'
+hs_run transition HS-1 suite --failed suite --base main
+assert_eq "transition: budget beats scope and repeated-failure" "1:budget:max_usd" "$HS_RC:$(printf '%s' "$HS_OUT" | jq -r '"\(.stop.reason):\(.stop.check_or_credential)"')"
+hs_state_set 'del(.stop)'; export FAKE_COST_JSON="$HS_COST_KNOWN"
+hs_run transition HS-1 suite --failed suite --base main
+assert_eq "transition: then scope beats repeated-failure" "1:scope" "$HS_RC:$(printf '%s' "$HS_OUT" | jq -r '.stop.reason')"
+: > "$FAKE_JIRA_LOG"
+hs_run transition HS-1 entry
+assert_eq "transition: a stop still in force only repeats the blocker" "1:scope:" "$HS_RC:$(printf '%s' "$HS_OUT" | jq -r '.stop.reason'):$(cat "$FAKE_JIRA_LOG")"
+
+hs_new streak-reset
+hs_state_set '.run.streaks = {"suite":2}'
+hs_run transition HS-1 suite
+assert_eq "transition: a passing gate run resets its streak" "0:0" "$HS_RC:$(hs_state '.run.streaks.suite')"
+
+hs_new from-result
+hs_state_set '.run.streaks = {"pre-review:secrets":2}'
+printf '%s' '{"blockers":[{"kind":"secrets","detail":"a.txt: AKIAFAKEFAKE"}],"info":[],"missing":["lint_command"]}' > pr.json
+hs_run transition HS-1 pre-review --result pr.json
+assert_eq "transition --result: derives the keys and stops on the third failure" "1:repeated-failure:pre-review:secrets" "$HS_RC:$(printf '%s' "$HS_OUT" | jq -r '"\(.stop.reason):\(.stop.check_or_credential)"')"
+assert_eq "transition --result: diff text is withheld" "withheld: diff text" "$(hs_state '.stop.last_error' | tr -d '"')"
+
+hs_new gate-lock
+hs_git; echo b >> a.txt; git commit -qam change
+printf '#!/bin/sh\n[ "${LOCK_RC:-0}" = 0 ] || exit "$LOCK_RC"\necho locked >> "%s/lock.log"\nexec "$@"\n' "$HS_DIR" > lock.sh
+hs_state_set '.test_command = "test -f a.txt && echo '\''it ran'\'' > ran.log"'
+hs_rules "gate_lock: sh $HS_DIR/lock.sh"
+hs_run pre-review HS-1 main
+assert_eq "pre-review: the test command runs through the gate lock" "0:locked:it ran" "$HS_RC:$(cat lock.log):$(cat ran.log)"
+export LOCK_RC=75
+hs_run pre-review HS-1 main
+assert_eq "pre-review: a gate lock that gave up is exit 2, not a test blocker" "2" "$HS_RC"
+unset LOCK_RC
+
+# --- DOER-18 part 2: review size, lessons folder, no-review, bugfix stops, stages 3 to 5 ---
+hs_new review-size
+hs_git; printf '1\n2\n3\n' > b.txt; git add b.txt && git commit -q -m three
+hs_state_set '.no_pr = true'
+hs_run review-size HS-1 main
+assert_eq "review-size: a small diff of a --no-pr run skips the reviewer" '{"diff_lines":3,"limit":40,"skip":true}' "$(printf '%s' "$HS_OUT" | jq -c .)"
+hs_rules 'review_skip_lines: 3'
+hs_run review-size HS-1 main
+assert_eq "review-size: at the limit the reviewer runs" "false" "$(printf '%s' "$HS_OUT" | jq -r '.skip')"
+printf '\0\1' > bin.dat; git add bin.dat && git commit -q -m bin; hs_rules 'review_skip_lines: 99'
+hs_run review-size HS-1 main
+assert_eq "review-size: a binary file never skips" "false" "$(printf '%s' "$HS_OUT" | jq -r '.skip')"
+
+mkdir -p "$HS_ROOT/plug/7.9.0/lessons" "$HS_ROOT/plug/7.10.0/lessons"
+echo 'older' > "$HS_ROOT/plug/7.9.0/lessons/old.md"; echo 'newer' > "$HS_ROOT/plug/7.10.0/lessons/old.md"
+LS_DIR="$(CLAUDE_PLUGIN_ROOT="$HS_ROOT/plug/7.10.0" CLAUDE_CONFIG_DIR="$HS_ROOT/cfg" "$LESSONS_SH" dir)"
+assert_eq "lessons dir: defaults outside the plugin, the newest version's lesson wins" "$HS_ROOT/cfg/wk/lessons newer" "$LS_DIR $(cat "$LS_DIR/old.md" 2>/dev/null)"
+mkdir -p "$HS_ROOT/plug/7.10.0/lib/helpers" && cp "$LESSONS_SH" "$HS_ROOT/plug/7.10.0/lib/helpers/"
+LS_DIR="$(env -u CLAUDE_PLUGIN_ROOT CLAUDE_CONFIG_DIR="$HS_ROOT/cfg2" "$HS_ROOT/plug/7.10.0/lib/helpers/lessons.sh" dir)"
+assert_eq "lessons dir: without CLAUDE_PLUGIN_ROOT the old pool is still found" "newer" "$(cat "$LS_DIR/old.md" 2>/dev/null)"
+
+printf '{"candidates":[]}' > "$HS_ROOT/draft.json"
+"$AC_GRAPH_PY" no-review "$HS_ROOT/draft.json" > /dev/null 2>&1
+assert_eq "ac-graph no-review records the disabled review" '{"ran":false,"reason":"disabled"}' "$(jq -c .self_review "$HS_ROOT/draft.json")"
+
+hs_new bugfix-stops
+mv .doer/tickets/HS-1/metadata.json .doer/tickets/HS-1/bugfix.json
+export FAKE_COST_JSON='{"status":"known","total_usd":99,"by_stage":{}}'
+hs_run transition HS-1 suite --failed suite
+assert_eq "bugfix: the same hard stops run on bugfix.json" "1:budget:budget" \
+  "$HS_RC:$(printf '%s' "$HS_OUT" | jq -r '.stop.reason'):$(jq -r '.stop.reason' .doer/tickets/HS-1/bugfix.json)"
+export FAKE_COST_JSON="$HS_COST_KNOWN"
+
+hs_new run-3-to-5
+hs_git; echo b >> a.txt; git commit -qam 'HS-1: work'
+printf '.doer/\nstderr.txt\n' >> .git/info/exclude
+printf '{"skip_stages":[4]}' > .doer/config.json
+hs_state_set '.no_pr = true | .current_stage = 3 | .stages = {"3":{"status":"complete"},"4":{"status":"pending"},"5":{"status":"pending"}} | .current_stage = 4'
+hs_run transition HS-1 entry
+"$METADATA_SH" write HS-1 '.summary = "s" | .commit_message = "HS-1: Append a line" | .pr_description = "skipped" | .cost = {status:"known"} | .stages["5"].status = "complete" | .status = "complete"' --require 5:complete > /dev/null 2>&1
+printf '%s' 'HS-1: Append a line' | "$GIT_OPS_SH" squash main HS-1 doer --lint > /dev/null 2>&1
+assert_eq "stages 3 to 5 with stage 4 skipped by config end complete with one linted commit" \
+  "complete skipped config 1 HS-1: Append a line" \
+  "$(jq -r '"\(.status) \(.stages["4"].status) \(.stages["4"].skipped_acknowledged_by)"' .doer/tickets/HS-1/metadata.json) $(git rev-list --count main..HEAD) $(git log -1 --format=%s)"
+
 cd "$REPO_ROOT" || exit 1
 unset WK_COST_SH WK_JIRA_SH WK_NOW FAKE_COST_JSON FAKE_JIRA_CONFIG FAKE_JIRA_CONFIG_RC FAKE_JIRA_COMMENT_RC FAKE_JIRA_LOG FAKE_JIRA_BODY

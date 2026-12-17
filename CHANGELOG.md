@@ -2,6 +2,33 @@
 
 All notable changes to the Doer Work Kit. Follows SemVer. History for 1.x through 6.9.0 is archived at [`docs/CHANGELOG-archive-6x.md`](./docs/CHANGELOG-archive-6x.md).
 
+## 7.35.0
+
+### Added
+
+- **Plan in a file (DOER-18).** `plan_mode: file` (default for `--no-pr`): Stage 2 writes `plan.md` and crosschecks it instead of plan mode.
+- **Small diffs skip the reviewer.** With a clean pre-review and a diff under `review_skip_lines` (40 for `--no-pr`), Stage 3 dispatches none (`stage-checks.sh review-size`).
+- **Lessons outside the plugin.** `WK_LESSONS_DIR`, else `wk/lessons` in the Claude config dir (`lessons.sh dir`), so they survive updates. `lessons: skip` asks no lesson question.
+- **Hard stops in bugfix.** Stages 5 and 6 run the budget, failure streak, scope, secrets and weakened-test checks on `bugfix.json`.
+
+### Changed
+
+- Less loaded text: the disabled AC reviewer is gone (`ac-graph.py no-review`), the AC chat render and the PR and lesson-issue steps live in files read only when there is a PR, and `bugfix` is split into one file per stage. A `--no-pr` ticket opens no lesson issue.
+
+## 7.34.0
+
+### Added
+
+- **One call per stage change and per gate (DOER-18).** `stage-checks.sh transition <ID> <gate>` runs recheck, budget, credentials, the failure streak and scope, then at most one stop; for `pre-review` it derives the keys from the result itself. `stage-checks.sh options <ID>` resolves the run options.
+- **Stage 4 can be off by config.** `skip_stages: [4]` in run rules, `.doer/config.json` or the global preferences (`preferences.sh set-skip-stages 4`): doer never loads the stage, records the skip as `config` or `run-rules` (never `dev`), and `status` says so.
+- **One commit message, linted.** With `commit_message: single` (the default for `--no-pr` tickets) Stage 5 drafts one message without asking and `git-ops.sh squash --lint` checks the `KEY: ` prefix, the capital, the 72 character subject, U+2014, co-author and AI attribution.
+- **Gate lock and crosscheck spend.** `gate_lock:` in run rules runs the pre-review and exit-gate tests through that command, `pre_review_is_gate: true` runs the suite once. `cost.sh record` adds `crosscheck_usd`, which `max_usd` counts.
+
+### Fixed
+
+- `created_at` is stamped by `metadata.sh init`, and budget reads it with the parser of `cost.sh`, so `+00:00` and fractional seconds no longer switch the timeout off.
+- A budget line in run rules that does not parse now warns and is listed in `ignored` instead of silently falling back.
+
 ## 7.33.0
 
 ### Added

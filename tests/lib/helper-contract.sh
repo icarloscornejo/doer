@@ -54,17 +54,17 @@ git-checks.sh:base-candidates diff-files secrets ac-leak squash-gate trace rever
 git-ops.sh:squash scrub-history revert-temp restore-phantoms
 workspace-guard.sh:acquire release
 session.sh:ensure-exclude
-stage-checks.sh:plan pre-review budget streak credentials scope stop recheck
-metadata.sh:check-required version-check status list
-cost.sh:enter record unknown sample summary sum floor
+stage-checks.sh:plan pre-review budget streak credentials scope stop recheck options transition review-size
+metadata.sh:check-required version-check status list skip-stage4
+cost.sh:enter record unknown sample summary sum floor epoch-def
 bounded.sh:run
 stack-detect.sh:detect missing
 jira.sh:detect-token-env extract-keys attachments
-lessons.sh:prune find
+lessons.sh:prune find dir
 mi-snapshot.py:write question gate cost
 lesson-issue.py:prepare send
 har.py:convert list head digest scan splice
-ac-graph.py:validate merge split render-table
+ac-graph.py:validate render-table no-review
 protolog-restore.py:check strip
 "
 
@@ -178,7 +178,7 @@ EOF
   fi
 done
 
-for gate_stage in skills/doer/stages/05-wrapup.md skills/bugfix/SKILL.md; do
+for gate_stage in skills/doer/stages/05-wrapup.md skills/bugfix/stages/6-deliver.md; do
   gate_file="$ROOT/$gate_stage"
   read -r gate_blocks gate_multi_line gate_command_blocks <<EOF
 $(gate_fence_report "$gate_file")
@@ -224,14 +224,14 @@ done
 # failing), so their callers carry their own sentence and it is never read as "clear".
 HS_EXIT2_PHRASE='exit 2 means stop and report'
 for hs_file in $(find "$ROOT/skills" "$ROOT/lib" -name '*.md' -type f -print0 2>/dev/null \
-  | xargs -0 grep -lE 'stage-checks\.sh"? (scope|recheck|budget|credentials|stop)' 2>/dev/null); do
+  | xargs -0 grep -lE 'stage-checks\.sh"? (scope|recheck|budget|credentials|stop|transition)' 2>/dev/null); do
   hs_rel="${hs_file#"$ROOT"/}"
   if grep -qF -- "$HS_EXIT2_PHRASE" "$hs_file"; then
     pass "hard-stop exit-2 contract: $hs_rel: says '$HS_EXIT2_PHRASE'"
   else
     fail "hard-stop exit-2 contract: $hs_rel: calls a hard-stop check but never says '$HS_EXIT2_PHRASE'"
   fi
-  if join_continuations "$hs_file" | grep -E 'stage-checks\.sh"? (scope|recheck|budget|credentials|stop|streak)' | grep -qE ' (\|\||&&|;|\|) '; then
+  if join_continuations "$hs_file" | grep -E 'stage-checks\.sh"? (scope|recheck|budget|credentials|stop|streak|transition)' | grep -qE ' (\|\||&&|;|\|) '; then
     fail "hard-stop exit-2 contract: $hs_rel: a hard-stop check is piped or chained, which hides its exit code"
   else
     pass "hard-stop exit-2 contract: $hs_rel: no hard-stop check is piped or chained"

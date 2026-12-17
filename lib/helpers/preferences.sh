@@ -18,6 +18,8 @@ Usage: preferences.sh <command> [args...]
 Commands:
   get-locale                     Print resolved locale code (e.g. "es"). Falls back to "en".
   set-locale <code>              Persist locale to the global preferences file.
+  get-skip-stages                Print the stages doer skips (space separated, empty for none).
+  set-skip-stages <4|"">         Persist them; only Stage 4 can be skipped, "" clears.
   path                           Print resolved preferences file path.
   init                           Create the preferences file with defaults if missing.
 
@@ -92,6 +94,24 @@ case "$CMD" in
     else
       printf '%s\n' "$LOC"
     fi
+    ;;
+
+  get-skip-stages)
+    PATH_FILE="$(resolve_prefs_file)"
+    [ -f "$PATH_FILE" ] || exit 0
+    jq -r '.skip_stages // [] | join(" ")' "$PATH_FILE" 2>/dev/null || true
+    ;;
+
+  set-skip-stages)
+    [ $# -ge 1 ] || { echo "set-skip-stages requires 4 or \"\"" >&2; exit 2; }
+    case "$1" in
+      4|"") ;;
+      *) echo "set-skip-stages: only Stage 4 can be skipped" >&2; exit 2 ;;
+    esac
+    PATH_FILE="$(resolve_prefs_file)"
+    ensure_file "$PATH_FILE"
+    NEW="$(jq --arg s "$1" 'if $s == "" then del(.skip_stages) else .skip_stages = [($s | tonumber)] end' "$PATH_FILE")"
+    write_json_atomic "$PATH_FILE" "$NEW"
     ;;
 
   set-locale)

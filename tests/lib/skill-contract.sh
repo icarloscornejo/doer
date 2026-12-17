@@ -19,6 +19,7 @@ set -u
 
 ROOT="${1:?usage: skill-contract.sh <repo-root>}"
 AC_MD="$ROOT/skills/doer/stages/01-ac.md"
+RENDER_MD="$ROOT/skills/doer/stages/_ac-render.md"
 STATE_MD="$ROOT/lib/state.md"
 
 PASS=0
@@ -42,13 +43,16 @@ section() { # section <file> <heading-regex>
 }
 
 STEP5="$(section "$AC_MD" '^## Step 5\. AC confirm')"
-STEP55="$(section "$AC_MD" '^## Step 5\.5\. AC self-review')"
+STEP55="$(section "$AC_MD" '^## Step 5\.5\. Integrity pass and approval')"
 
 if [ -n "$STEP5" ]; then pass "Step 5 section found"; else fail "Step 5 section found"; fi
 if [ -n "$STEP55" ]; then pass "Step 5.5 section found"; else fail "Step 5.5 section found"; fi
 
 check_step5() { # check_step5 <desc> <fixed-string>
   if printf '%s\n' "$STEP5" | grep -qF "$2"; then pass "Step 5: $1"; else fail "Step 5: $1"; fi
+}
+check_render() { # check_render <desc> <fixed-string>
+  if grep -qF "$2" "$RENDER_MD"; then pass "AC render: $1"; else fail "AC render: $1"; fi
 }
 check_step55() { # check_step55 <desc> <fixed-string>
   if printf '%s\n' "$STEP55" | grep -qF "$2"; then pass "Step 5.5: $1"; else fail "Step 5.5: $1"; fi
@@ -67,15 +71,15 @@ check_step5 "partition table present" \
 # --- Step 5: chat render contract for ACs (bold label, one clause per
 # markdown sub-bullet, no whitespace-character indent, no blockquote/code
 # block, persisted form stays plain) ---
-check_step5 "chat render contract: bold label always, even on cosmetic bullets" \
+check_render "chat render contract: bold label always, even on cosmetic bullets" \
   'the `AC-N` label is always bold, even on a trivial cosmetic bullet'
-check_step5 "chat render contract: one clause per markdown sub-bullet" \
+check_render "chat render contract: one clause per markdown sub-bullet" \
   'each clause is its own markdown sub-bullet'
-check_step5 "chat render contract: no whitespace-character indent (U+00A0 or otherwise)" \
+check_render "chat render contract: no whitespace-character indent (U+00A0 or otherwise)" \
   'never an indent built from a whitespace character (U+00A0 or otherwise)'
-check_step5 "chat render contract: blockquote forbidden" \
+check_render "chat render contract: blockquote forbidden" \
   'Never wrap an AC in a blockquote'
-check_step5 "chat render contract: fenced code block forbidden" \
+check_render "chat render contract: fenced code block forbidden" \
   'a fenced code block (kills the bold label)'
 check_step5 "chat render contract: persisted form stays plain, no bold/breaks/sub-bullets" \
   'is always the flat, single-line form, no bold markers, no line breaks, no sub-bullets'
@@ -86,7 +90,7 @@ check_step5 "chat render contract: persisted form stays plain, no bold/breaks/su
 # because the model kept emitting a literal &nbsp; entity instead of the
 # raw byte). grep -P is unavailable on macOS's BSD grep, so this is
 # checked with an explicit codepoint assertion in Python instead.
-if python3 - "$AC_MD" <<'PYEOF'
+if python3 - "$RENDER_MD" <<'PYEOF'
 import sys
 path = sys.argv[1]
 text = open(path, encoding="utf-8").read()
@@ -101,11 +105,8 @@ else
   fail "chat render contract: ASCII '- GIVEN/WHEN/THEN' sub-bullets found, zero U+00A0 in file"
 fi
 
-# --- Step 5.5: must bind to Step 5's rule, not define its own ---
-check_step55 "reviewer prompt reuses Step 5's rule identically (no drift)" \
-  'the literal distinctness rule, partition table, and completeness rule from Step 5, identical wording'
-check_step55 "chat render binding covers every presentation/re-presentation path" \
-  'uses the Step 5 chat render contract'
+check_step55 "no AC reviewer is dispatched" 'No AC reviewer runs'
+check_step55 "self_review is written by ac-graph.py" 'no-review <ac-draft.json>'
 
 # --- Step 5: origins recorded on every O-N (7.9.0 ticket AC correspondence) ---
 check_step5 "origins recorded per O-N, one entry per original bullet" \
@@ -114,21 +115,8 @@ check_step5 "origins recorded per O-N, one entry per original bullet" \
 # --- Step 5.5: ticket AC correspondence table (7.9.0) ---
 check_step55 "correspondence table gated on raw_acs != derive" \
   'only when `intake.raw_acs != "derive"`'
-check_step55 "everything in the correspondence block is gated on the same condition" \
-  'Everything in this "Ticket AC correspondence table" block above is gated on'
 check_step55 "legacy rows without origins still render" \
   'persisted text, not a ticket quote'
-check_step55 "fidelity verdict domain (match | partial | diverges)" \
-  '"verdict": "match | partial | diverges"'
-check_step55 "fidelity currency: text changes reset the verdict to unreviewed" \
-  "resets that row's \`fidelity\` to"
-check_step55 "grouping per the distinctness rule never lowers fidelity" \
-  'grouping per the distinctness rule above never lowers fidelity'
-check_step55 "attention rows trigger the how-to-proceed question" \
-  'Re-run self-review on the current draft'
-check_step55 "edit cap never auto-advances with attention pending" \
-  'Stage 1 never auto-advances past the cap while a row needs attention'
-
 # --- The old numeric range must be fully gone from the file ---
 if grep -qF '(3-7)' "$AC_MD"; then
   fail "no 3-7 numeric AC range remains"
@@ -136,23 +124,8 @@ else
   pass "no 3-7 numeric AC range remains"
 fi
 
-# --- Step 5.5: terminal rules, current (post-round-4-audit) shape ---
-check_step55 "Round 2 'redundant' auto-applies (same as Round 1)" \
-  'auto-applied and narrated, exactly like Round 1'
-check_step55 "Round 2 'overscoped' stays narrate-only" \
-  'narrate-only, same authority rule as Round 1'
-check_step55 "Round 2 growth findings escalate to the dev, never a third round" \
-  "escalate to the dev with the reviewer's \`suggested_fix\`; the dev is the terminal authority here, not a third reviewer round"
-check_step55 "Round 1 'overscoped' auto-apply is conditional on explicit exclusion" \
-  'apply automatically ONLY if the source ticket excludes that item explicitly'
-check_step55 "'survivor_text' is part of the finding schema" \
-  '"survivor_text"'
-check_step55 "'split C-N' edit command is documented" \
-  'split C-N'
 check_step55 "pause sets stages.1.status to in_progress, never pending" \
   'set `stages.1.status = "in_progress"`, never `pending`'
-check_step55 "merge chains are forbidden (inbound edges flatten instead)" \
-  'merge chains are never allowed'
 
 # --- JSON shape / ID domains, cross-checked between 01-ac.md and lib/state.md ---
 AC_BLOCK="$(awk '/^"ac": \{/{grab=1} grab{print} grab&&/^\}/{exit}' "$AC_MD")"

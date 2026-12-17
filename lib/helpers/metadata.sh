@@ -152,8 +152,8 @@ missing_fields() {
     | [$paths[] as $p | select(($doc | getpath($p)) == null) | ($p | join("."))] as $missing_presence
     | (if $stage == "4" and $status == "skipped"
           and (($doc | getpath(["stages","4","skipped_acknowledged_by"])) != null)
-          and (($doc | getpath(["stages","4","skipped_acknowledged_by"])) != "dev")
-       then ["stages.4.skipped_acknowledged_by must equal \"dev\""] else [] end) as $missing_value
+          and ((($doc | getpath(["stages","4","skipped_acknowledged_by"])) | . != "dev" and . != "config" and . != "run-rules"))
+       then ["stages.4.skipped_acknowledged_by must be dev, config or run-rules"] else [] end) as $missing_value
     | (if $stage == "4" and $status == "complete" then ($doc | stage4_problems) else [] end) as $missing_stage4
     | (if $stage == "5" and $status == "complete"
           and ((($doc.cost | type) != "object") or ($doc.cost.status == null))
@@ -362,6 +362,10 @@ case "$CMD" in
     printf '%s' "$CONTENT" | single_object || { echo "metadata.sh: stdin is not a single JSON object, $TARGET not created" >&2; exit 1; }
     mkdir -p "$TICKET_DIR"
     TMP="${TARGET}.tmp.$$"
+    # The helper stamps created_at, never the caller: budget measures from it.
+    # WK_CREATED_AT is the test seam ("keep" leaves stdin's value alone).
+    CREATED_AT="${WK_CREATED_AT:-$(date -u +%Y-%m-%dT%H:%M:%SZ)}"
+    [ "$CREATED_AT" = keep ] || CONTENT="$(printf '%s' "$CONTENT" | jq -c --arg at "$CREATED_AT" '.created_at = $at')"
     if [ "$TRACK_COST" = 1 ]; then
       # A scratch left by cost.sh enter counts only for this very session; any other is stale.
       ENTRY_FILE="${TICKET_DIR}/cost-entry.json"
@@ -448,6 +452,14 @@ ${FILTER}
     mi_snapshot
     ;;
 
+  skip-stage4)
+    [ $# -ge 2 ] && [ "$1" = --by ] || { echo "metadata.sh: skip-stage4 requires --by config|run-rules" >&2; exit 2; }
+    case "$2" in config|run-rules) ;; *) echo "metadata.sh: skip-stage4 --by must be config or run-rules" >&2; exit 2 ;; esac
+    exec "$0" write "$TICKET_ID" '
+      .stages["4"] = ((.stages["4"] // {}) + {status: "skipped", skipped_reason: ("Stage 4 skipped by " + $by), skipped_acknowledged_by: $by})
+      | .current_stage = 5' --arg by "$2" --require 4:skipped
+    ;;
+
   version-check)
     [ $# -ge 1 ] || { echo "metadata.sh: version-check requires <current-version>" >&2; exit 2; }
     CURRENT_VERSION="$1"
@@ -500,6 +512,8 @@ ${FILTER}
         "Progress:\n" +
         ([$order[] | "  [\(mark(.))] \(.) \($names[.])"] | join("\n")) + "\n\n" +
         "Blockers: " + (if $open_blockers == 0 then "none" else "\($open_blockers) open" end) +
+        (($stages["4"] | if type == "object" then .skipped_acknowledged_by else null end) as $by
+         | if $by == "config" or $by == "run-rules" then "\nStage 4 skipped by \($by)" else "" end) +
         (if $kind == "doer" and ($stages | type) == "object" and ($stages["4"] | type) == "object" and $stages["4"].status == "complete"
          then verify_block($stages["4"]) else "" end) +
         (cost_line as $cost_text | if $cost_text == "" then "" else "\n\n" + $cost_text end)
