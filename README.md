@@ -129,4 +129,4 @@ Before you enable it, check that the managed policy hooks and commands that appl
 
 ---
 
-<p align="center"><sub>Plugin version 7.35.0. MIT licensed.</sub></p>
+<p align="center"><sub>Plugin version 7.36.0. MIT licensed.</sub></p>

@@ -59,6 +59,18 @@ To update the plugin: `/plugins` panel, `wk`, Update now; or
 - **Stage 4** otherwise never auto-skips: it always asks, then instruments the vertical
   slice with `protologs`, you exercise the ACs on device, an analyzer maps logs
   to verdicts, and cleanup is verified.
+- **Device tester** (optional, no default): `device_tester: <command>` plus
+  `device_tester_app_config: <path>` in the run rules, `.doer/config.json` or the global
+  preferences. Stage 4 then runs the tester instead of asking you, and a PASS needs the
+  tester and the log analyzer to agree (a disagreement gets one more round, then a stop).
+  `unattended: true` makes Stage 4 ask nothing and stop with the question on any
+  NOT_EXERCISED AC. `device_tester_shadow: true` runs the tester after Stage 3 when Stage 4
+  is skipped by config and only records `stages.4.shadow`; nothing blocks.
+  Contract: `<command> [--app-config <path>]`, request JSON on stdin
+  (`ticket`, `acs`, `runtime_build_command`, `marker`, `artifacts_dir`); exit 0 with stdout
+  JSON `{verdicts, evidence, logs, recommendation, cost_usd}` (`verdicts` per AC:
+  `PASS|FAIL|NOT_EXERCISED`), exit 2 when it cannot run (reason on stderr). Calls live in
+  `lib/helpers/device-tester.sh`; the 540 s limit is `DEVICE_TESTER_TIMEOUT`.
 - **Stage 5** validates assumptions, captures lessons into the global pool,
   checks docs, and delivers a copy-paste commit message and PR description
   (with optional auto-squash).

@@ -199,6 +199,11 @@ Since 7.9.0, each `ac.source_map` row also carries `origins` (the ticket bullet(
 | `lessons` | `ask`, `skip` (Stage 5 asks nothing and captures none) | `ask` |
 | `gate_lock` | a command that runs another command, such as `bash /path/gate-lock.sh` | none |
 | `pre_review_is_gate` | `true`: Stage 3 runs the suite once, in the final-HEAD `pre-review` | `false` |
+| `device_tester` (+ `device_tester_app_config`) | a command, optionally with an app config path. Resolves per key: run-rules, `.doer/config.json`, then the global preferences (`preferences.sh get-key`). Printed as `{command, app_config}` | none: Stage 4 is unchanged |
+| `device_tester_shadow` | `true`: with Stage 4 skipped by config and a runtime diff, the tester still runs after Stage 3 and only records `stages.4.shadow` | `false` |
+| `unattended` | `true`: nobody answers, so Stage 4 asks nothing, never accepts a NOT_EXERCISED AC and stops with the question. Only ever set explicitly (a `run-rules.md` alone does not mean it) | `false` |
+
+`stages.4.shadow` (written by `device-tester.sh shadow`, never required): `{status: ok|unavailable|failed, reason, ac_verdicts, evidence, recommendation, seconds, cost_usd, recorded_at}`, all redacted. `.doer/tickets/<ID>/artifacts/` holds the redacted tester request and response.
 
 A skipped Stage 4 has `skipped_acknowledged_by` `config` or `run-rules` (never `dev`), set by `metadata.sh skip-stage4`.
 

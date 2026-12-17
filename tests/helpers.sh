@@ -635,6 +635,10 @@ fi
 # shellcheck source=lib/rerun-tests.sh
 . "${REPO_ROOT}/tests/lib/rerun-tests.sh"
 
+# --- DOER-20 Stage 4 calls the device tester, with shadow mode (own file, same sourcing model) ---
+# shellcheck source=lib/device-tester-tests.sh
+. "${REPO_ROOT}/tests/lib/device-tester-tests.sh"
+
 # --- lessons.sh prune ---
 LESSONS_TEST_DIR="$TMPDIR_TEST/lessons"
 mkdir -p "$LESSONS_TEST_DIR"

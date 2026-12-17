@@ -44,7 +44,8 @@ Test seams: WK_COST_SH (cost.sh), WK_JIRA_SH (jira.sh), WK_NOW (epoch seconds).
                                    record the blocker in .stop and comment on Jira when configured.
   recheck <ID>                     clear .stop when its cause no longer holds; exit 1 when it still does.
   options <ID>                     commit_message, plan_mode, review_skip_lines, lessons, skip_stages,
-                                   skip_by, gate_lock, pre_review_is_gate.
+                                   skip_by, gate_lock, pre_review_is_gate, device_tester,
+                                   device_tester_shadow, unattended.
   review-size <ID> <base>          {"diff_lines","limit","skip"}: skip the Stage 3 reviewer under the limit.
   transition <ID> <entry|plan|suite|pre-review> [--base R] [--failed k,k] [--missing k,k]
              [--error T] [--detail T] [--result F]
@@ -396,10 +397,27 @@ options_run() {
   esac
   lessons=ask
   [ "$(rule_value lessons)" != skip ] || lessons=skip
+  local tester tester_config shadow unattended
+  tester="$(option_value device_tester)"
+  tester_config="$(option_value device_tester_app_config)"
+  shadow=false; [ "$(option_value device_tester_shadow)" != true ] || shadow=true
+  unattended=false; [ "$(option_value unattended)" != true ] || unattended=true
   jq -nc --arg cm "$commit_message" --arg pm "$plan_mode" --arg lines "$lines" --arg lessons "$lessons" \
     --argjson skip "$skip" --argjson by "$by" --arg lock "$gate_lock" --argjson gate "$is_gate" \
+    --arg tester "$tester" --arg tester_config "$tester_config" --argjson shadow "$shadow" --argjson unattended "$unattended" \
     '{commit_message: $cm, plan_mode: $pm, review_skip_lines: ($lines | tonumber), lessons: $lessons, skip_stages: $skip,
-      skip_by: $by, gate_lock: (if $lock == "" then null else $lock end), pre_review_is_gate: $gate}'
+      skip_by: $by, gate_lock: (if $lock == "" then null else $lock end), pre_review_is_gate: $gate,
+      device_tester: (if $tester == "" then null else {command: $tester, app_config: (if $tester_config == "" then null else $tester_config end)} end),
+      device_tester_shadow: $shadow, unattended: $unattended}'
+}
+
+# option_value <key>: run-rules, then .doer/config.json, then the global preferences (first non-empty wins).
+option_value() {
+  local value
+  value="$(rule_value "$1")"
+  [ -n "$value" ] || value="$(jq -r --arg k "$1" '.[$k] | if type == "string" or type == "boolean" then tostring else empty end' "$CONFIG_FILE" 2>/dev/null || true)"
+  [ -n "$value" ] || value="$("$HERE/preferences.sh" get-key "$1")"
+  printf '%s\n' "$value"
 }
 
 # review_size_run <base>: whether the diff is small enough to skip the Stage 3 reviewer.

@@ -19,6 +19,7 @@ Commands:
   get-locale                     Print resolved locale code (e.g. "es"). Falls back to "en".
   set-locale <code>              Persist locale to the global preferences file.
   get-skip-stages                Print the stages doer skips (space separated, empty for none).
+  get-key <key>                  Print one string, boolean or number preference (empty when absent).
   set-skip-stages <4|"">         Persist them; only Stage 4 can be skipped, "" clears.
   path                           Print resolved preferences file path.
   init                           Create the preferences file with defaults if missing.
@@ -100,6 +101,13 @@ case "$CMD" in
     PATH_FILE="$(resolve_prefs_file)"
     [ -f "$PATH_FILE" ] || exit 0
     jq -r '.skip_stages // [] | join(" ")' "$PATH_FILE" 2>/dev/null || true
+    ;;
+
+  get-key)
+    [ $# -ge 1 ] || { echo "get-key requires <key>" >&2; exit 2; }
+    PATH_FILE="$(resolve_prefs_file)"
+    [ -f "$PATH_FILE" ] || exit 0
+    jq -r --arg k "$1" '.[$k] | if type == "string" or type == "boolean" or type == "number" then tostring else empty end' "$PATH_FILE" 2>/dev/null || true
     ;;
 
   set-skip-stages)

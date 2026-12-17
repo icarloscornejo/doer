@@ -2,6 +2,14 @@
 
 All notable changes to the Doer Work Kit. Follows SemVer. History for 1.x through 6.9.0 is archived at [`docs/CHANGELOG-archive-6x.md`](./docs/CHANGELOG-archive-6x.md).
 
+## 7.36.0
+
+### Added
+
+- **Device tester in Stage 4 (DOER-20).** `device_tester` (+ `device_tester_app_config`) runs a tester in place of the dev; its verdicts and the log analyzer's are merged by `device-tester.sh combine` (PASS needs both, a disagreement is one more round then a stop, FAIL from either returns to build). `unattended: true` never accepts a NOT_EXERCISED AC and stops with the question.
+- **Shadow mode.** `device_tester_shadow: true` runs the tester after Stage 3 when Stage 4 is skipped by config and records `stages.4.shadow`; nothing blocks. Protologs cleanup runs on every path.
+- `preferences.sh get-key`, and `options` prints `device_tester`, `device_tester_shadow` and `unattended`.
+
 ## 7.35.0
 
 ### Added
