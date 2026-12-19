@@ -766,6 +766,10 @@ new_scratch_repo() { # new_scratch_repo <dir> <default-branch>: init + one base 
 # shellcheck source=lib/dream-tests.sh
 . "${REPO_ROOT}/tests/lib/dream-tests.sh"
 
+# --- DOER-24 the dream's intake output (own file; reuses the dr_* fixtures above) ---
+# shellcheck source=lib/dream-intake-tests.sh
+. "${REPO_ROOT}/tests/lib/dream-intake-tests.sh"
+
 # shellcheck source=lib/mi-snapshot-tests.sh
 . "${REPO_ROOT}/tests/lib/mi-snapshot-tests.sh"
 

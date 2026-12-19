@@ -10,11 +10,12 @@ Usage: dream.py [--date YYYY-MM-DD] [--repo PATH] [--analyzer-model M] [--organi
 Exit: 0 done or nothing to do, 1 fatal, 2 usage. WK_DREAM_TEST_HOME replaces the home (tests only),
 WK_CLAUDE_BIN the claude binary (no PATH fallback when set), WK_DREAM_TIMEOUT the 600 s per-call timeout.
 """
-import argparse, datetime as dt, fcntl, hashlib, json, os, re, shutil, signal, subprocess, sys, tempfile
+import argparse, atexit, datetime as dt, fcntl, hashlib, json, os, re, shutil, signal, subprocess, sys, tempfile
 from collections import Counter
 sys.dont_write_bytecode = True  # a first run must not leave a __pycache__ behind
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import dream_state as ds  # noqa: E402
+import dream_intake as di  # noqa: E402
 
 MARKER = "DOER-DREAM-INPUT"
 STAGE_STATUSES = {"pending", "in_progress", "complete", "skipped", "imported"}
@@ -177,7 +178,7 @@ def project_ticket(path, date):
                              "auto_fixes": sum(size(r, "auto_fixes") for r in reviews), "suggestions": sum(size(r, "suggestions") for r in reviews),
                              "info": sum(size(r, "info") for r in reviews)},
                   "lessons": {"general": lessons["general"], "project": lessons["project"]}}
-    return "unit", (json.dumps(projection, sort_keys=True), moment.isoformat())
+    return "unit", (json.dumps(projection, sort_keys=True), moment.isoformat(), di.key_of(meta.get("ticket_id")))
 
 
 def discover(home, date, work):
@@ -210,7 +211,7 @@ def discover(home, date, work):
             if outcome == "bad":
                 stats["skipped_other"] += 1
             elif outcome == "unit":
-                units.append({"kind": "ticket", "source": hashlib.sha256(("ticket" + os.path.realpath(meta)).encode()).hexdigest()[:12], "text": found[0], "stamp": found[1]})
+                units.append({"kind": "ticket", "source": hashlib.sha256(("ticket" + os.path.realpath(meta)).encode()).hexdigest()[:12], "text": found[0], "stamp": found[1], "key": found[2]})
     units.sort(key=lambda u: (u["stamp"], u["source"]), reverse=True)
     return units, stats
 
@@ -276,6 +277,10 @@ def main(argv):
     parser.add_argument("--effort", default="low")
     parser.add_argument("--max-calls", type=int, default=30)
     parser.add_argument("--dry-run", action="store_true")
+    parser.add_argument("--intake-out", help="write the findings for drvr intake here; the branch then needs --branch")
+    parser.add_argument("--branch", action="store_true", help="publish dream/<date> even with --intake-out")
+    parser.add_argument("--intake-project", default="DOER")
+    parser.add_argument("--intake-repo", default="doer")
     args = parser.parse_args(argv)
     date = args.date or (dt.date.today() - dt.timedelta(days=1)).isoformat()
     models = (args.analyzer_model, args.organizer_model)
@@ -290,7 +295,10 @@ def main(argv):
     reports = os.path.join(home, "wk", "dreams")
     if forbidden(home, work):
         ds.die("refusing a home that is, or is inside, the work profile", 2)
-    if args.dry_run:
+    problem = di.check_path(args.intake_out, lambda p: forbidden(p, work)) if args.intake_out else None
+    if problem:
+        ds.die(problem, 2)
+    if args.dry_run and not args.intake_out:  # with --intake-out a dry run goes on to the model calls and prints the findings
         units, stats = discover(home, date, work)
         print("units: transcripts=%d tickets=%d skipped_budget=%d skipped_other=%d" % (
             sum(u["kind"] == "transcript" for u in units), sum(u["kind"] == "ticket" for u in units),
@@ -303,18 +311,26 @@ def main(argv):
     if any(os.path.islink(p) for p in [wk, reports, tmp] + files) or not safe(reports, home, work) \
             or any(os.path.lexists(p) and os.stat(p).st_nlink > 1 for p in files):  # a hard link could write into another profile
         ds.die("refusing a link in the reports path", 2)
-    os.makedirs(tmp, mode=0o700, exist_ok=True)
+    dry, branch = args.dry_run, args.branch or not args.intake_out
+    if dry:  # a dry run writes under no profile: its temp dir is private, goes away, and never lies in the work profile
+        if any(forbidden(os.environ[v], work) for v in ("TMPDIR", "TEMP", "TMP") if os.environ.get(v)):
+            ds.die("refusing a temp dir inside the work profile", 2)
+        tmp = tempfile.mkdtemp()
+        atexit.register(shutil.rmtree, tmp, True)
+    else:
+        os.makedirs(tmp, mode=0o700, exist_ok=True)
     tempfile.tempdir = tmp  # every temporary file, the child's and dream_state's, lives in the validated dir
-    lock = open(os.path.join(reports, "dream.lock"), "a")
+    lock = None if dry else open(os.path.join(reports, "dream.lock"), "a")
     try:
-        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        if lock:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except OSError:
         print("dream: another run holds the lock")
         return 0
     ds.HINT = " (rerun with --date %s before the next scheduled run, or this night cannot be recovered)" % date
-    state = ds.precheck(repo, reports, date)
+    state = ds.precheck(repo, reports, date, branch and not dry)
     if state["status"] == "exists":
-        print("dream: dream/%s exists" % date)
+        print("dream: dream/%s exists%s" % (date, ", no findings written" if args.intake_out else ""))
         return 0
     units, stats = discover(home, date, work)
     stats["units_transcripts"] = sum(u["kind"] == "transcript" for u in units)
@@ -340,9 +356,10 @@ def main(argv):
                 stats["dropped_findings"] += 1
                 continue
             kept += 1
-            tally = tallies.setdefault(cell, {"friction": 0, "revert": 0, "sources": set()})
+            tally = tallies.setdefault(cell, {"friction": 0, "revert": 0, "sources": set(), "keys": set()})
             tally[signal_name] = min(ds.CAP, tally[signal_name] + 1)
             tally["sources"].add(unit["source"])
+            tally["keys"].update([unit["key"]] if unit.get("key") else [])
             stats["findings_valid"] += 1
     if tallies:
         data = json.dumps({"tonight": [{"stage": c[0], "category": c[1], "friction": t["friction"], "revert": t["revert"]} for c, t in sorted(tallies.items())],
@@ -365,7 +382,15 @@ def main(argv):
         path = os.path.join(workdir, "night.json")
         with open(path, "w", encoding="utf-8") as handle:
             json.dump(night, handle, allow_nan=False)
-        print(ds.apply_night(repo, reports, date, path))
+        keys = {c: sorted(t["keys"]) for c, t in tallies.items()}
+
+        def emit(found):  # a dry run prints, a real run writes: before dream_state keeps anything, so a failed write is rerun
+            text = di.dump(di.findings(found, keys, date, args.intake_project, args.intake_repo))
+            try:
+                sys.stdout.write(text) if dry else di.write(args.intake_out, text)
+            except OSError:
+                ds.die("cannot write the intake output")
+        print(ds.apply_night(repo, reports, date, path, branch, dry, emit if args.intake_out else None), file=sys.stderr if dry else sys.stdout)
     return 0
 
 

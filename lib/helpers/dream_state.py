@@ -296,32 +296,36 @@ def existing(repo, reports, date):
     return True
 
 
-def plan(repo, date):
-    """Parent commit and where last night's tables live; dies on a backfill or with nothing to build on."""
+def plan(repo, date, rerun=False):
+    """Parent commit and where last night's tables live; dies on a backfill or with nothing to build on.
+    rerun: the night's own branch may exist and is not history (an intake-only run or a dry run)."""
     branches = dream_branches(repo)
     if branches and date < branches[-1]:
         die("dream/%s already exists, so %s can no longer be recovered" % (branches[-1], date), 2)
     parent_ref, parent_sha = resolve_parent(repo)
     if not parent_sha:
         die("neither origin/main nor main exists to build on")
-    return parent_ref, parent_sha, previous_ref(repo, parent_sha, branches)
+    return parent_ref, parent_sha, previous_ref(repo, parent_sha, [b for b in branches if b < date] if rerun else branches)
 
 
-def precheck(repo, reports, date):
-    if existing(repo, reports, date):
+def precheck(repo, reports, date, check_existing=True):
+    if check_existing and existing(repo, reports, date):
         return {"status": "exists"}
-    parent_ref, _, source = plan(repo, date)
+    parent_ref, _, source = plan(repo, date, not check_existing)
     learned, _ = parse_learnings(read_blob(repo, source, "dream/learnings.md"), [])
     return {"status": "ready", "parent": parent_ref, "previous": [row_line(learned[k]) for k in sorted(learned)]}
 
 
-def apply_night(repo, reports, date, night_path):
+def apply_night(repo, reports, date, night_path, branch=True, dry_run=False, emit=None):
+    """branch=False publishes no branch; dry_run writes nothing; emit(found) gets every proposal the night
+    makes (dicts of kind, stage, category, tonight's friction and revert, units) before any state is written."""
     stats = Counter()
     tallies, status_sets, cost = load_night(night_path, stats)
-    if existing(repo, reports, date):
+    check = branch and not dry_run
+    if check and existing(repo, reports, date):
         return "dream: dream/%s exists" % date
-    _, parent_sha, source = plan(repo, date)
-    quarantine = []
+    _, parent_sha, source = plan(repo, date, not check)
+    found, quarantine = [], []
     learned, learned_sup = parse_learnings(read_blob(repo, source, "dream/learnings.md"), quarantine)
     proposed, proposed_sup = parse_proposals(read_blob(repo, source, "dream/proposals.md"), quarantine)
     ledger_path = os.path.join(reports, "dream-seen.json")
@@ -340,12 +344,17 @@ def apply_night(repo, reports, date, night_path):
         if repeats >= 2 or new[3] >= 1:
             for kind in PROPOSALS:
                 pkey, value = (kind,) + cell, (repeats, new[3])
+                found.append({"kind": kind, "stage": cell[0], "category": cell[1], "friction": tally["friction"], "revert": tally["revert"], "units": repeats})
                 if proposed.get(pkey) != value:
                     if pkey in proposed:
                         proposed_sup.append((date, kind, cell[0], cell[1]) + proposed[pkey])
                     proposed[pkey] = value
                     stats["proposals"] += 1
     stats["quarantined"] = len(quarantine)
+    if emit:  # before any write: a failed emit leaves the night to be rerun
+        emit(found)
+    if dry_run:
+        return "dream: dry run, nothing written"
     if quarantine:
         try:
             with open(os.path.join(reports, "quarantine.txt"), "a", encoding="utf-8") as handle:
@@ -358,11 +367,12 @@ def apply_night(repo, reports, date, night_path):
         write_private(local, report)
         return "dream: no findings, report only"
     files = {"learnings.md": render_learnings(learned, learned_sup), "proposals.md": render_proposals(proposed, proposed_sup),
-             "report-%s.md" % date: report}
+             "report-%s.md" % date: report} if branch else None
     write_private(ledger_path, json.dumps({"cells": {k: sorted(v) for k, v in ledger.items()}}, sort_keys=True))
-    publish(repo, parent_sha, date, files)
+    if branch:
+        publish(repo, parent_sha, date, files)
     write_private(local, report)
-    return "dream: created dream/" + date
+    return "dream: created dream/" + date if branch else "dream: no branch published"
 
 
 def main(argv):

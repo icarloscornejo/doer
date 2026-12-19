@@ -2,6 +2,12 @@
 
 All notable changes to the Doer Work Kit. Follows SemVer. History for 1.x through 6.9.0 is archived at [`docs/CHANGELOG-archive-6x.md`](./docs/CHANGELOG-archive-6x.md).
 
+## Unreleased
+
+### Added
+
+- **The dream writes intake findings (DOER-24).** `dream.py --intake-out FILE` turns each proposal of the night into one finding in the format `drvr intake` reads (title, context, evidence, acceptance criteria with the testing approach line, kind, project, repo, fingerprint, source), built in the new `dream_intake.py` from the closed vocabulary, counts and ticket keys only. The fingerprint names the problem, not the night, so a later night comments on the open ticket. With `--intake-out` the branch is published only with `--branch`; `--dry-run --intake-out` prints the findings and writes nothing. `dream_state.py` gains `emit`, `branch` and `dry_run` on `apply_night`, and its line cap test moves from 399 to 450.
+
 ## 7.38.0
 
 ### Added

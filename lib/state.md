@@ -94,7 +94,7 @@ A `general` lesson (about Doer itself) is also reported as an issue on github.co
 
 ## Nightly dream files
 
-`lib/helpers/dream_state.py` (docs/dream.md) writes on the branch `dream/YYYY-MM-DD`, in `dream/`: `learnings.md`, `proposals.md` and `report-<date>.md`, every line rendered from a template over a closed vocabulary. Outside the repo it keeps, in `<home>/wk/dreams/` (the personal profile): `<date>.md` (the same report, one per run that did work), `dream-seen.json` (mode 600, `{"cells": {"<stage>|<category>": [source ids]}}`, a private ledger written atomically before the branch is created), `quarantine.txt` (previous-table lines that did not parse, never republished) and `dream.lock` (held with `flock`). None of this is ticket state.
+`lib/helpers/dream_state.py` (docs/dream.md) writes on the branch `dream/YYYY-MM-DD`, in `dream/`: `learnings.md`, `proposals.md` and `report-<date>.md`, every line rendered from a template over a closed vocabulary. Outside the repo it keeps, in `<home>/wk/dreams/` (the personal profile): `<date>.md` (the same report, one per run that did work), `dream-seen.json` (mode 600, `{"cells": {"<stage>|<category>": [source ids]}}`, a private ledger written atomically before the branch is created), `quarantine.txt` (previous-table lines that did not parse, never republished) and `dream.lock` (held with `flock`). With `dream.py --intake-out FILE` it also writes `FILE`, the findings for `drvr intake` (docs/dream.md, "Intake output"), and publishes no branch unless `--branch` is given. None of this is ticket state.
 
 ## metadata.json (doer ticket)
 

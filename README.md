@@ -115,7 +115,7 @@ Doer can learn from its own runs: every night `lib/helpers/dream.py` reads the d
 </dict></plist>
 ```
 
-Before you enable it, check that the managed policy hooks and commands that apply to your personal profile cannot read the work profile: `--safe-mode` keeps them and the script cannot check. A failed night is recovered by running `dream.py --date YYYY-MM-DD` again before the next scheduled run; after that it can no longer be recovered. `dream.py --dry-run` shows what would be read and writes nothing.
+Before you enable it, check that the managed policy hooks and commands that apply to your personal profile cannot read the work profile: `--safe-mode` keeps them and the script cannot check. A failed night is recovered by running `dream.py --date YYYY-MM-DD` again before the next scheduled run; after that it can no longer be recovered. `dream.py --dry-run` shows what would be read and writes nothing. `dream.py --intake-out FILE` writes each proposal as a finding for `drvr intake` instead of a branch (add `--branch` for both; with `--dry-run` it prints the findings and writes nothing).
 
 ## Learn more
 
