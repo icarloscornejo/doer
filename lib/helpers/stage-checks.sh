@@ -499,6 +499,12 @@ transition_run() {
   if [ "$gate" = entry ] && jq -e '.current_stage == 4 and ((.stages["4"].status // "pending") == "pending")' "$TARGET" >/dev/null 2>&1; then
     out="$(options_run)" || return 2
     if printf '%s' "$out" | jq -e '.skip_stages | index(4) != null' >/dev/null; then
+      # A configured skip with the shadow tester on waits for its record (device-tester.sh shadow or shadow-missing).
+      if printf '%s' "$out" | jq -e '.device_tester != null and .device_tester_shadow == true' >/dev/null \
+        && jq -e '((.runtime_build_command // "") != "") and (.stages["4"].shadow == null)' "$TARGET" >/dev/null 2>&1; then
+        echo '{"stop":null,"shadow_pending":true}'
+        return 0
+      fi
       "$HERE/metadata.sh" skip-stage4 "$TICKET_ID" --by "$(printf '%s' "$out" | jq -r '.skip_by')" >/dev/null || return 2
       echo '{"stop":null,"skipped_stage":4}'
       return 0

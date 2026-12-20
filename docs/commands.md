@@ -65,7 +65,12 @@ To update the plugin: `/plugins` panel, `wk`, Update now; or
   tester and the log analyzer to agree (a disagreement gets one more round, then a stop).
   `unattended: true` makes Stage 4 ask nothing and stop with the question on any
   NOT_EXERCISED AC. `device_tester_shadow: true` runs the tester after Stage 3 when Stage 4
-  is skipped by config and only records `stages.4.shadow`; nothing blocks.
+  is skipped by config and only records `stages.4.shadow`; nothing blocks the ticket, but the
+  entry gate (`stage-checks.sh transition <ID> entry`) answers `shadow_pending: true` and does not
+  skip Stage 4 until that record exists, so the step cannot be forgotten. `device-tester.sh
+  shadow-missing <ID>` records `unavailable` ("shadow tester step did not run") when no record
+  exists, never overwrites one, and is the last resort when the shadow run cannot start. Doer
+  never assumes a tester: no `skip_stages` runs Stage 4, a skip without `device_tester` is plain.
   Contract: `<command> [--app-config <path>]`, request JSON on stdin
   (`ticket`, `acs`, `runtime_build_command`, `marker`, `artifacts_dir`); exit 0 with stdout
   JSON `{verdicts, evidence, logs, recommendation, cost_usd}` (`verdicts` per AC:

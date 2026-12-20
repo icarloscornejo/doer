@@ -5,6 +5,7 @@
 # Usage: device-tester.sh run <ID>
 #        device-tester.sh combine <ID> <tester.json> <analyzer.json> [--round N]
 #        device-tester.sh shadow <ID> <tester.json>
+#        device-tester.sh shadow-missing <ID>
 #        device-tester.sh verify <ID> --base <ref> [--shadow]   (a bugfix ticket, Stage 6)
 #
 # run never fails the caller on a tester problem (status unavailable|failed, exit 0), so the
@@ -15,7 +16,7 @@ set -eu
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 MARKER="PROTOLOG"" - "  # split so the repo-wide trace gate does not match this file
 
-usage() { sed -n 2,13p "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n 2,14p "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 command -v jq >/dev/null 2>&1 || { echo "device-tester.sh requires jq" >&2; exit 2; }
 [ $# -ge 2 ] || usage
 CMD="$1"; TICKET_ID="$2"; shift 2
@@ -198,6 +199,13 @@ case "$CMD" in
     printf '%s' "$source_result" | jq -c --arg now "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$REDACT"'{status, reason: (.reason // null), ac_verdicts: (.verdicts // null), evidence: (.evidence // null),
       recommendation: (.recommendation // null), seconds: (.seconds // null), cost_usd: (.cost_usd // null), recorded_at: $now} | deep' > "$shadow_file"
     "$HERE/metadata.sh" write "$TICKET_ID" '.stages["4"] = ((.stages["4"] // {}) + {shadow: $s[0]})' --slurpfile s "$shadow_file" > /dev/null
+    ;;
+
+  shadow-missing)
+    # Last resort when the shadow run cannot start: leaves a record so the entry gate lets Stage 4 skip.
+    "$HERE/metadata.sh" write "$TICKET_ID" '.stages["4"] |= (if .shadow then . else
+      (. // {}) + {shadow: {status: "unavailable", reason: "shadow tester step did not run", recorded_at: $now}} end)' \
+      --arg now "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > /dev/null
     ;;
 
   *) usage ;;

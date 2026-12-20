@@ -230,3 +230,52 @@ dv_new integration
 dv_verify
 "$METADATA_SH" write DV-1 '.device_verification = $dv[0] | .stages["6"] = "complete"' --slurpfile dv .doer/tickets/DV-1/device-verification.json --file bugfix.json > /dev/null; DV_RC=$?
 assert_eq "integration: the record lands in bugfix.json in one write" "0|PASS|complete" "$DV_RC|$(jq -r '.device_verification.outcome' .doer/tickets/DV-1/bugfix.json)|$(jq -r '.stages["6"]' .doer/tickets/DV-1/bugfix.json)"
+
+# =====================================================================
+# DOER-25: the entry gate holds Stage 4 until the shadow tester has left its record
+# (stage-checks.sh transition entry: shadow_pending; device-tester.sh shadow-missing)
+# =====================================================================
+export WK_NOW="$((HS_T0 + 600))"  # the fixture is dated 2026-12-01: pin the clock so the budget gate stays clear
+dt_gate() { # dt_gate <name> [<run-rules line>...]: a ticket at current_stage 4 with the shadow options set
+  dt_new "$1"; shift
+  printf '%s\n' 'skip_stages: [4]' 'device_tester_shadow: true' "$@" >> .doer/tickets/DT-1/run-rules.md
+  "$METADATA_SH" write DT-1 '.current_stage = 4' > /dev/null
+  DT_OUT="$("$STAGE_CHECKS_SH" transition DT-1 entry 2>/dev/null)"; DT_RC=$?
+}
+dt_gate gate-pending
+assert_eq "entry gate: shadow options, build command and no record give shadow_pending and no skip" "0|true|4|pending" "$DT_RC|$(printf '%s' "$DT_OUT" | jq -r '.shadow_pending')|$(dt_state '.current_stage')|$(dt_state '.stages["4"].status' | tr -d '"')"
+"$DT_SH" shadow-missing DT-1 > /dev/null
+DT_OUT="$("$STAGE_CHECKS_SH" transition DT-1 entry 2>/dev/null)"
+assert_eq "entry gate: once a record exists the skip goes through" "5|skipped|4" "$(dt_state '.current_stage')|$(dt_state '.stages["4"].status' | tr -d '"')|$(printf '%s' "$DT_OUT" | jq -r '.skipped_stage')"
+dt_gate gate-recorded
+"$DT_SH" run DT-1 > tester.json; "$DT_SH" shadow DT-1 tester.json > /dev/null
+DT_OUT="$("$STAGE_CHECKS_SH" transition DT-1 entry 2>/dev/null)"
+assert_eq "entry gate: a real shadow record is not pending" "null|4" "$(printf '%s' "$DT_OUT" | jq -r '.shadow_pending')|$(printf '%s' "$DT_OUT" | jq -r '.skipped_stage')"
+dt_gate gate-no-build
+"$METADATA_SH" write DT-1 'del(.runtime_build_command) | .current_stage = 4' > /dev/null
+DT_OUT="$("$STAGE_CHECKS_SH" transition DT-1 entry 2>/dev/null)"
+assert_eq "entry gate: no runtime_build_command is not pending" "null|4" "$(printf '%s' "$DT_OUT" | jq -r '.shadow_pending')|$(printf '%s' "$DT_OUT" | jq -r '.skipped_stage')"
+dt_new gate-no-shadow-option
+printf '%s\n' 'skip_stages: [4]' >> .doer/tickets/DT-1/run-rules.md
+"$METADATA_SH" write DT-1 '.current_stage = 4' > /dev/null
+DT_OUT="$("$STAGE_CHECKS_SH" transition DT-1 entry 2>/dev/null)"
+assert_eq "entry gate: without device_tester_shadow it skips as before" "null|4" "$(printf '%s' "$DT_OUT" | jq -r '.shadow_pending')|$(printf '%s' "$DT_OUT" | jq -r '.skipped_stage')"
+
+# AC6: skip_stages is the caller's configuration, Doer never assumes a device tester.
+dt_new gate-no-skip
+printf '%s\n' 'device_tester_shadow: true' >> .doer/tickets/DT-1/run-rules.md
+"$METADATA_SH" write DT-1 '.current_stage = 4' > /dev/null
+DT_OUT="$("$STAGE_CHECKS_SH" transition DT-1 entry 2>/dev/null)"
+assert_eq "entry gate: no skip runs Stage 4, tester and shadow set or not" "null|null|4|pending" "$(printf '%s' "$DT_OUT" | jq -r '.shadow_pending')|$(printf '%s' "$DT_OUT" | jq -r '.skipped_stage')|$(dt_state '.current_stage')|$(dt_state '.stages["4"].status' | tr -d '"')"
+dt_new gate-skip-no-tester
+printf '%s\n' 'skip_stages: [4]' 'device_tester_shadow: true' > .doer/tickets/DT-1/run-rules.md
+"$METADATA_SH" write DT-1 '.current_stage = 4' > /dev/null
+DT_OUT="$("$STAGE_CHECKS_SH" transition DT-1 entry 2>/dev/null)"
+assert_eq "entry gate: a skip without device_tester is a plain skip, nothing pending" "null|4|5|skipped" "$(printf '%s' "$DT_OUT" | jq -r '.shadow_pending')|$(printf '%s' "$DT_OUT" | jq -r '.skipped_stage')|$(dt_state '.current_stage')|$(dt_state '.stages["4"].status' | tr -d '"')"
+
+dt_new shadow-missing
+"$DT_SH" shadow-missing DT-1 > /dev/null; DT_RC=$?
+assert_eq "shadow-missing: writes an unavailable record with the reason" "0|unavailable|shadow tester step did not run" "$DT_RC|$(dt_state '.stages["4"].shadow | "\(.status)|\(.reason)"' | tr -d '"')"
+"$METADATA_SH" write DT-1 '.stages["4"].shadow.reason = "kept"' > /dev/null
+"$DT_SH" shadow-missing DT-1 > /dev/null; DT_RC=$?
+assert_eq "shadow-missing: never overwrites an existing record" "0|kept" "$DT_RC|$(dt_state '.stages["4"].shadow.reason' | tr -d '"')"
