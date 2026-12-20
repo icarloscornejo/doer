@@ -4,6 +4,8 @@ All notable changes to the Doer Work Kit. Follows SemVer. History for 1.x throug
 
 ## Unreleased
 
+## 7.39.0
+
 ### Fixed
 
 - **The shadow tester step can no longer be skipped silently (DOER-25).** The entry gate used to skip Stage 4 without looking at the shadow options, so a ticket that went from Stage 3 item 3 to item 4 lost the shadow run. With the skip configured, `device_tester`, `device_tester_shadow`, a `runtime_build_command` and no `stages.4.shadow`, `transition entry` now answers `shadow_pending: true` and skips nothing until the record exists. New `device-tester.sh shadow-missing <ID>` records `unavailable` ("shadow tester step did not run") when the run cannot start, and never overwrites a record. Defaults unchanged: no skip runs Stage 4, a skip without `device_tester` is plain.
