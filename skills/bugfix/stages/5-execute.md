@@ -1,5 +1,7 @@
 ## Stage 5 - Execute
 
+First, before any test, code or spike: `"${CLAUDE_PLUGIN_ROOT}/lib/helpers/stage-checks.sh" plan-model "<KEY>"`. It reads the transcripts to see that the plan was written by `plan_model` (default Opus) and records it. Exit 1: start nothing of this stage, redo the plan as its line says. Exit 2: stop and report.
+
 Branch on `verdict`:
 
 ### `app_bug`

@@ -19,7 +19,13 @@ Commands:
       Prints {"files_missing":[],"files_unexpected":[],"ac_uncovered":[],
       "assumptions":[{"id","result":"pass|fail|skipped","risk"}]}.
       Exit 0 when the three lists are empty and no assumption is both
-      "fail" and "high" risk; exit 1 otherwise.
+      "fail" and "high" risk; exit 1 otherwise. Then the plan-model check below runs: its line
+      goes to stderr, and it fails the gate (1) or cannot decide (2).
+
+  plan-model <TICKET-ID>
+      Which model wrote the plan, from the session transcripts, against the run rule plan_model
+      (default opus; "any" skips). Records .plan_model and prints {"plan_model": "<model id>"}.
+      Exit 0, 1 another model wrote it, 2 a transcript cannot be read. Uses bugfix.json when there.
 
   pre-review <TICKET-ID> <base>
       Prints {"blockers":[{"kind":"tests|lint|typecheck|scope|secrets|ac-leak|weakened-tests",
@@ -45,7 +51,7 @@ Test seams: WK_COST_SH (cost.sh), WK_JIRA_SH (jira.sh), WK_NOW (epoch seconds).
   recheck <ID>                     clear .stop when its cause no longer holds; exit 1 when it still does.
   options <ID>                     commit_message, plan_mode, review_skip_lines, lessons, skip_stages,
                                    skip_by, gate_lock, pre_review_is_gate, device_tester,
-                                   device_tester_shadow, unattended.
+                                   device_tester_shadow, unattended, plan_model.
   review-size <ID> <base>          {"diff_lines","limit","skip"}: skip the Stage 3 reviewer under the limit.
   transition <ID> <entry|plan|suite|pre-review> [--base R] [--failed k,k] [--missing k,k]
              [--error T] [--detail T] [--result F]
@@ -397,18 +403,49 @@ options_run() {
   esac
   lessons=ask
   [ "$(rule_value lessons)" != skip ] || lessons=skip
-  local tester tester_config shadow unattended
+  local tester tester_config shadow unattended planner
+  planner="$(plan_model_rule)"
   tester="$(option_value device_tester)"
   tester_config="$(option_value device_tester_app_config)"
   shadow=false; [ "$(option_value device_tester_shadow)" != true ] || shadow=true
   unattended=false; [ "$(option_value unattended)" != true ] || unattended=true
   jq -nc --arg cm "$commit_message" --arg pm "$plan_mode" --arg lines "$lines" --arg lessons "$lessons" \
     --argjson skip "$skip" --argjson by "$by" --arg lock "$gate_lock" --argjson gate "$is_gate" \
-    --arg tester "$tester" --arg tester_config "$tester_config" --argjson shadow "$shadow" --argjson unattended "$unattended" \
+    --arg tester "$tester" --arg tester_config "$tester_config" --argjson shadow "$shadow" --argjson unattended "$unattended" --arg planner "$planner" \
     '{commit_message: $cm, plan_mode: $pm, review_skip_lines: ($lines | tonumber), lessons: $lessons, skip_stages: $skip,
       skip_by: $by, gate_lock: (if $lock == "" then null else $lock end), pre_review_is_gate: $gate,
       device_tester: (if $tester == "" then null else {command: $tester, app_config: (if $tester_config == "" then null else $tester_config end)} end),
-      device_tester_shadow: $shadow, unattended: $unattended}'
+      device_tester_shadow: $shadow, unattended: $unattended, plan_model: $planner}'
+}
+
+# The run rule plan_model, lower case: the model that must write the plan, or any.
+plan_model_rule() {
+  local wanted
+  wanted="$(rule_value plan_model | tr '[:upper:]' '[:lower:]')"
+  printf '%s\n' "${wanted:-opus}"
+}
+
+# plan_model_run: the plan was written by plan_model (plan-model.py reads the transcripts). Doer
+# takes the plan mode from the options; bugfix has a plan file exactly when plan.md exists.
+plan_model_run() {
+  need_ticket || return 2
+  local wanted mode plan model rc=0
+  wanted="$(plan_model_rule)"
+  [ "$wanted" != any ] || return 0
+  plan="./.doer/tickets/${TICKET_ID}/plan.md"
+  if [ -n "$FILE_FLAG" ]; then
+    mode=native; [ ! -f "$plan" ] || mode=file
+  else
+    mode="$(options_run | jq -r '.plan_mode')" || return 2
+  fi
+  if [ "$mode" = file ]; then
+    model="$("$HERE/plan-model.py" "$TARGET" "$wanted" file "$plan")" || rc=$?
+  else
+    model="$("$HERE/plan-model.py" "$TARGET" "$wanted" native)" || rc=$?
+  fi
+  [ "$rc" -eq 0 ] || return "$rc"
+  "$HERE/metadata.sh" write "$TICKET_ID" '.plan_model = $m' --arg m "$model" $FILE_FLAG >/dev/null || return 2
+  jq -nc --arg m "$model" '{plan_model: $m}'
 }
 
 # option_value <key>: run-rules, then .doer/config.json, then the global preferences (first non-empty wins).
@@ -523,6 +560,13 @@ case "$CMD" in
   scope) hs_rc=0; scope_run "${1:-}" || hs_rc=$?; exit "$hs_rc" ;;
   stop) hs_rc=0; stop_run "$@" || hs_rc=$?; exit "$hs_rc" ;;
   recheck) hs_rc=0; recheck_run || hs_rc=$?; exit "$hs_rc" ;;
+  plan-model)
+    # Bugfix only: its state wins over a metadata.json in the same folder.
+    if [ -f "./.doer/tickets/${TICKET_ID}/bugfix.json" ]; then
+      TARGET="./.doer/tickets/${TICKET_ID}/bugfix.json"
+      FILE_FLAG="--file bugfix.json"
+    fi
+    hs_rc=0; plan_model_run || hs_rc=$?; exit "$hs_rc" ;;
   plan)
     PLAN_FILE="-"
     if [ "${1:-}" = "--plan" ]; then
@@ -596,7 +640,10 @@ case "$CMD" in
 
     HIGH_FAIL="$(printf '%s' "$RESULT_JSON" | jq '[.assumptions[] | select(.result == "fail" and .risk == "high")] | length')"
     EMPTY_OK="$(printf '%s' "$RESULT_JSON" | jq '(.files_missing | length) == 0 and (.files_unexpected | length) == 0 and (.ac_uncovered | length) == 0')"
-    [ "$EMPTY_OK" = "true" ] && [ "$HIGH_FAIL" -eq 0 ]
+    author_rc=0
+    plan_model_run >/dev/null || author_rc=$?
+    [ "$author_rc" -ne 2 ] || exit 2
+    [ "$author_rc" -eq 0 ] && [ "$EMPTY_OK" = "true" ] && [ "$HIGH_FAIL" -eq 0 ]
     ;;
 
   pre-review)

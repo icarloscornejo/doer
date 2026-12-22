@@ -4,6 +4,10 @@ All notable changes to the Doer Work Kit. Follows SemVer. History for 1.x throug
 
 ## Unreleased
 
+### Fixed
+
+- **Doer and bugfix refuse to build on a plan Opus did not write (DOER-26).** With a plan file, or in bugfix without plan mode, the session's own model wrote the plan, and nothing checked it. Now an Opus agent writes and corrects the plan file, and `stage-checks.sh plan` (doer Stage 2) and `plan-model` (bugfix, before Stage 5) read the session transcripts to see which model made the last write; native plan mode passes when that model wrote the plan in plan mode. The id is recorded as `plan_model`. A transcript that cannot be read stops with the reason. A ticket in flight with a Sonnet plan now stops, and so can one without `cost_sessions` resumed in a new session (only that session is searched). `plan_model: any` in `run-rules.md` turns the check off. Regression and rerun runs now plan with an Opus agent, so they are not comparable with older ones.
+
 ## 7.39.0
 
 ### Fixed

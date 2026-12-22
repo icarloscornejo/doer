@@ -359,7 +359,7 @@ assert_eq "stop: stores the figure the budget compared" "21" "$(hs_state '.stop.
 
 hs_new options-default
 hs_run options HS-1
-assert_eq "options: by hand keeps today's flow" '{"commit_message":"choose","plan_mode":"native","review_skip_lines":0,"lessons":"ask","skip_stages":[],"skip_by":null,"gate_lock":null,"pre_review_is_gate":false,"device_tester":null,"device_tester_shadow":false,"unattended":false}' "$(printf '%s' "$HS_OUT" | jq -c .)"
+assert_eq "options: by hand keeps today's flow" '{"commit_message":"choose","plan_mode":"native","review_skip_lines":0,"lessons":"ask","skip_stages":[],"skip_by":null,"gate_lock":null,"pre_review_is_gate":false,"device_tester":null,"device_tester_shadow":false,"unattended":false,"plan_model":"opus"}' "$(printf '%s' "$HS_OUT" | jq -c .)"
 hs_state_set '.no_pr = true'
 hs_run options HS-1
 assert_eq "options: --no-pr defaults to single message, plan file and a reviewer size skip" "single file 40" "$(printf '%s' "$HS_OUT" | jq -r '"\(.commit_message) \(.plan_mode) \(.review_skip_lines)"')"

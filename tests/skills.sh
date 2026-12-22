@@ -374,10 +374,18 @@ for haiku_section in "WRAPUP_STEP6:05-wrapup.md Step 6 PR writer" "BUGFIX_STAGE6
   done
 done
 HAIKU_FILES="$(cd "$REPO_ROOT" && grep -rlF 'model: "' skills lib 2>/dev/null | sort | tr '\n' ' ')"
-if [ "$HAIKU_FILES" = "skills/bugfix/stages/6-deliver.md skills/doer/stages/05-pr.md " ]; then
-  pass "model prose: only the two PR writers name an Agent model (no other dispatch, no 04-verify.md)"
+if [ "$HAIKU_FILES" = "skills/bugfix/stages/4-verdict.md skills/bugfix/stages/6-deliver.md skills/doer/stages/02-plan.md skills/doer/stages/05-pr.md " ]; then
+  pass "model prose: only the planners and the PR writers name an Agent model"
 else
-  fail "model prose: only the two PR writers name an Agent model (found: $HAIKU_FILES)"
+  fail "model prose: only the planners and the PR writers name an Agent model (found: $HAIKU_FILES)"
+fi
+for plan_doc in skills/doer/stages/02-plan.md skills/bugfix/stages/4-verdict.md; do
+  if grep -qF 'model: "opus"' "$REPO_ROOT/$plan_doc"; then pass "plan author: $plan_doc dispatches an Opus agent"; else fail "plan author: $plan_doc dispatches an Opus agent"; fi
+done
+if sed '/^Branch on `verdict`/,$d' "$REPO_ROOT/skills/bugfix/stages/5-execute.md" | grep -qF 'stage-checks.sh" plan-model'; then
+  pass "plan author: bugfix Stage 5 calls plan-model before branching"
+else
+  fail "plan author: bugfix Stage 5 calls plan-model before branching"
 fi
 
 ANALYZE_CONFIRM="$(md_section "$REPO_ROOT/skills/bugfix/analyze.md" '## 4. Confirm')"

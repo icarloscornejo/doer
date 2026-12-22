@@ -1,12 +1,12 @@
 # Stage 2. Plan
 
-**Goal:** a structured implementation plan persisted into `metadata.plan`, approved before any code exists (by the dev in plan mode, or by a crosscheck of a plan file). No sub-agent, no loop. No commit (only `.doer/` writes).
+**Goal:** a structured implementation plan persisted into `metadata.plan`, approved before any code exists (by the dev in plan mode, or by a crosscheck of a plan file). An Opus agent writes a plan file, no loop. No commit (only `.doer/` writes).
 
 ## Step 1. Write and approve the plan
 
 Read `"${CLAUDE_PLUGIN_ROOT}/lib/helpers/stage-checks.sh" options "<TICKET-ID>"`.
 
-**`plan_mode: file`.** Never enter plan mode. Do items 1-4 below with read-only tools, write the plan of item 5 to `.doer/tickets/<TICKET-ID>/plan.md`, and run the `plan-mode-crosscheck:crosscheck` skill on that file. Approve with 0 CRITICAL or HIGH findings, folding MEDIUMs in without another round; at most 3 rounds, then stop and report. Run rules that say otherwise about rounds win. Without that skill installed, show the plan in chat and ask. Then Step 2.
+**`plan_mode: file`.** Never enter plan mode, and do not write the plan yourself: call Agent (`general-purpose`, `model: "opus"`, or the `plan_model` of the options when it names another one) with the ticket, `metadata.ac`, `metadata.intake` and the lesson paths. The agent does items 1-5 below itself (code, SDK sources and contracts included), changes no code, and writes the whole plan to `.doer/tickets/<TICKET-ID>/plan.md` with the Write tool, ending it with one fenced JSON block in the `metadata.plan` shape of Step 2. Every correction, crosscheck findings included, goes to an Opus agent that changes `plan.md` with Write or Edit; you never edit it. Then run the `plan-mode-crosscheck:crosscheck` skill on that file. Approve with 0 CRITICAL or HIGH findings, folding MEDIUMs in without another round; at most 3 rounds, then stop and report. Run rules that say otherwise about rounds win. Without that skill installed, show the plan in chat and ask. Then Step 2.
 
 **`plan_mode: native`.** Call `EnterPlanMode`. Inside it, use only read-only tools (`Read`/`Grep`/`Glob`), never `Bash`: plan mode does not inherit the session's own permission mode, so a `Bash` call in here prompts for approval on every invocation and turns the stage into a click-through instead of a one-shot.
 
@@ -20,7 +20,7 @@ Call `ExitPlanMode`. The dev's approval of the plan file is the stage's quality 
 
 ## Step 2. Structure the plan
 
-After approval, translate the approved plan into the `metadata.plan` shape (held for Step 4's single write, not persisted yet):
+In file mode copy the JSON block of `plan.md` verbatim. Otherwise, after approval, translate the approved plan into the `metadata.plan` shape (held for Step 4's single write, not persisted yet):
 
 ```json
 "plan": {
@@ -38,7 +38,7 @@ After approval, translate the approved plan into the `metadata.plan` shape (held
 printf '%s' '<plan-object-from-Step-2>' | "${CLAUDE_PLUGIN_ROOT}/lib/helpers/stage-checks.sh" plan "<TICKET-ID>"
 ```
 
-Files (every `change: "edit" | "delete"` path exists, every `change: "new"` path does not), coverage (every `AC-N` in `metadata.ac.in_scope` appears in at least one `tests[].covers`), and assumptions (every non-null `check` run from the repo root, 10s timeout each, recorded `pass | fail | skipped`) all in one call, against the plan object exactly as it will be persisted in Step 4. Exit 0: advance. Exit 1: fix trivial file/coverage mismatches in place and re-run; a `fail` on a high-risk assumption goes back to the dev before proceeding, re-open plan mode only if it invalidates the approach; low/medium failures are narrated and recorded as-is. Then run the gate-check of `SKILL.md` ("Hard stops") for the gate `plan` (one `transition` call, `--failed plan` when the check exited 1); exit 1 ends the turn. The plan is not persisted yet at this point, so a stop here records no plan and the next run starts Stage 2 again.
+Files (every `change: "edit" | "delete"` path exists, every `change: "new"` path does not), coverage (every `AC-N` in `metadata.ac.in_scope` appears in at least one `tests[].covers`), and assumptions (every non-null `check` run from the repo root, 10s timeout each, recorded `pass | fail | skipped`) all in one call, against the plan object exactly as it will be persisted in Step 4. The same call then checks who wrote the plan (`plan_model`, read from the session transcripts, never from what you say): a plan of another model exits 1 and a transcript it cannot read exits 2 (stop and report), each with one line on stderr that says what to do. In file mode a mismatch is fixed in `plan.md` by an Opus agent, then copied again. Exit 0: advance. Exit 1: fix trivial file/coverage mismatches in place and re-run; a `fail` on a high-risk assumption goes back to the dev before proceeding, re-open plan mode only if it invalidates the approach; low/medium failures are narrated and recorded as-is. Then run the gate-check of `SKILL.md` ("Hard stops") for the gate `plan` (one `transition` call, `--failed plan` when the check exited 1); exit 1 ends the turn. The plan is not persisted yet at this point, so a stop here records no plan and the next run starts Stage 2 again.
 
 ## Step 4. Finalize
 

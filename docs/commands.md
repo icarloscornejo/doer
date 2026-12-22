@@ -44,7 +44,9 @@ To update the plugin: `/plugins` panel, `wk`, Update now; or
   already had skip you ahead).
 - **Stage 2** designs the plan in Claude Code's plan mode; your approval is the
   gate. With `--no-pr` (or `plan_mode: file` in the run rules) it writes the plan
-  to a file and crosschecks it instead. Assumptions get mechanical pre-flight checks.
+  to a file, written by an Opus agent, and crosschecks it instead. The gate reads the
+  session transcripts and fails a plan another model wrote (`plan_model: any` in the run
+  rules turns that off). Assumptions get mechanical pre-flight checks.
 - **Stage 3** is the doer and reviewer loop (max 3 iterations): failing tests
   from the Given/When/Then scenarios first (or regression tests alongside a
   trivial change), then the code, and a reviewer that returns findings in 4
@@ -131,7 +133,9 @@ anytime with `/wk:doer <TICKET-ID>`.
 ```
 
 - Designed to run in **opusplan**: the mechanical stages run cheap, the
-  investigation runs on the strongest model.
+  investigation runs on the strongest model. Without plan mode an Opus agent writes the
+  verdict and plan, and Stage 5 does not start until `stage-checks.sh plan-model` sees
+  that Opus wrote them.
 - **Stage 2** is opportunistic: whatever evidence the ticket happens to have
   gets pulled in; a ticket with nothing attached just moves on to Stage 3.
   Network captures (Charles `.chls`, converted to `.har` via `makehar` or

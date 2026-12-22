@@ -54,7 +54,8 @@ git-checks.sh:base-candidates diff-files secrets ac-leak squash-gate trace rever
 git-ops.sh:squash scrub-history revert-temp restore-phantoms
 workspace-guard.sh:acquire release
 session.sh:ensure-exclude
-stage-checks.sh:plan pre-review budget streak credentials scope stop recheck options transition review-size
+stage-checks.sh:plan pre-review budget streak credentials scope stop recheck options transition review-size plan-model
+plan-model.py:
 metadata.sh:check-required version-check status list skip-stage4
 cost.sh:enter record unknown sample summary sum floor epoch-def
 bounded.sh:run

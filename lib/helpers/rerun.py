@@ -26,6 +26,7 @@ Unattended run: nobody answers questions, pick the recommended option yourself.
 - Fetch from Jira: no. Title, description and criteria are below.
 - Branch: the current branch. No prior work.
 - Plan: do not use native plan mode. Write the plan to a file, check it once yourself and go on.
+- plan_model: any
 - Stage 4: skipped, always (skipped_reason "unattended rerun: Stage 4 always skipped", acknowledged by the runner).
 - Stage 5: lessons none, commit message candidate 1, squash yes, no PR, no lesson issue.
 - No push, no merge, no tracker, nothing outside this folder.

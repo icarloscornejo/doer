@@ -643,6 +643,10 @@ fi
 # shellcheck source=lib/shadow-report-tests.sh
 . "${REPO_ROOT}/tests/lib/shadow-report-tests.sh"
 
+# --- DOER-26 plan author gate (own file, same sourcing model) ---
+# shellcheck source=lib/plan-model-tests.sh
+. "${REPO_ROOT}/tests/lib/plan-model-tests.sh"
+
 # --- lessons.sh prune ---
 LESSONS_TEST_DIR="$TMPDIR_TEST/lessons"
 mkdir -p "$LESSONS_TEST_DIR"
@@ -1269,6 +1273,8 @@ mkdir -p "$SC_DIR/.doer/tickets/SCT-1"
 cd "$SC_DIR" || exit 1
 echo '{"ac":{"in_scope":["AC-1: GIVEN a WHEN b THEN c","AC-2: GIVEN x WHEN y THEN z"]}}' > .doer/tickets/SCT-1/metadata.json
 echo "existing" > new_but_exists.txt
+# These cases are about the plan's content; its author has its own tests (lib/plan-model-tests.sh).
+echo '- plan_model: any' > .doer/tickets/SCT-1/run-rules.md
 
 PLAN_OUT="$(echo '{
   "files":[{"path":"missing.kt","change":"edit","reason":"x"},{"path":"new_but_exists.txt","change":"new","reason":"y"}],
