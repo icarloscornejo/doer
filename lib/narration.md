@@ -40,7 +40,7 @@ After a turn DID end, interpret the next user message as: a halt signal → stop
 
 ## Questions inside MI (`/wk:doer` only)
 
-When the `MI_SESSION_DATA` variable is set (skip this section otherwise), publish every question before asking it: any `AskUserQuestion`, any turn-ending plain-chat question, and `EnterPlanMode` (text: approve the plan in the terminal, no options). Publish after the turn's last state write, because every state write removes the question:
+When the `MI_SESSION_DATA` variable is set (skip this section otherwise), publish every question before asking it: any `AskUserQuestion`, any turn-ending plain-chat question, and `EnterPlanMode` (text: approve the plan in the terminal, no options; not published when the run rules have both `plan_mode: native` and `unattended: true`). Publish after the turn's last state write, because every state write removes the question:
 
 ```bash
 "${CLAUDE_PLUGIN_ROOT}/lib/helpers/mi-snapshot.py" question "<TICKET-ID>" <<'WK_QUESTION'

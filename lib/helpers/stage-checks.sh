@@ -26,6 +26,8 @@ Commands:
       Which model wrote the plan, from the session transcripts, against the run rule plan_model
       (default opus; "any" skips). Records .plan_model and prints {"plan_model": "<model id>"}.
       Exit 0, 1 another model wrote it, 2 a transcript cannot be read. Uses bugfix.json when there.
+      With the run rule line "plan_mode: native" it also keeps the approved plan in plan.md, and
+      exit 1 before planning means there is no approved plan yet.
 
   pre-review <TICKET-ID> <base>
       Prints {"blockers":[{"kind":"tests|lint|typecheck|scope|secrets|ac-leak|weakened-tests",
@@ -427,23 +429,25 @@ plan_model_rule() {
 
 # plan_model_run: the plan was written by plan_model (plan-model.py reads the transcripts). Doer
 # takes the plan mode from the options; bugfix has a plan file exactly when plan.md exists.
+# With the run rule line plan_mode: native both keep the approved plan in plan.md.
 plan_model_run() {
   need_ticket || return 2
-  local wanted mode plan model rc=0
+  local wanted rule mode plan model rc=0 how=(native)
   wanted="$(plan_model_rule)"
-  [ "$wanted" != any ] || return 0
+  rule="$(rule_value plan_mode)"
+  [ "$wanted" != any ] || [ "$rule" = native ] || return 0
   plan="./.doer/tickets/${TICKET_ID}/plan.md"
-  if [ -n "$FILE_FLAG" ]; then
-    mode=native; [ ! -f "$plan" ] || mode=file
+  if [ "$rule" = native ]; then
+    how=(native "$plan")
+  elif [ -n "$FILE_FLAG" ]; then
+    [ ! -f "$plan" ] || how=(file "$plan")
   else
     mode="$(options_run | jq -r '.plan_mode')" || return 2
+    [ "$mode" != file ] || how=(file "$plan")
   fi
-  if [ "$mode" = file ]; then
-    model="$("$HERE/plan-model.py" "$TARGET" "$wanted" file "$plan")" || rc=$?
-  else
-    model="$("$HERE/plan-model.py" "$TARGET" "$wanted" native)" || rc=$?
-  fi
+  model="$("$HERE/plan-model.py" "$TARGET" "$wanted" "${how[@]}")" || rc=$?
   [ "$rc" -eq 0 ] || return "$rc"
+  [ "$wanted" != any ] || return 0
   "$HERE/metadata.sh" write "$TICKET_ID" '.plan_model = $m' --arg m "$model" $FILE_FLAG >/dev/null || return 2
   jq -nc --arg m "$model" '{plan_model: $m}'
 }

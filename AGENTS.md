@@ -36,7 +36,7 @@ doer/
 |  |- helpers/                         # deterministic scripts every skill above calls into, never reimplements
 |     |- preferences.sh, jira.sh, metadata.sh, entrypoints.sh, session.sh
 |     |- vocab-guard.sh, git-checks.sh, git-ops.sh, workspace-guard.sh, stage-checks.sh, lessons.sh, bounded.sh
-|     |- plan-model.py                  # which model wrote the plan, from the session transcripts (stage-checks.sh plan / plan-model)
+|     |- plan-model.py                  # which model wrote the plan, from the session transcripts, and keeps an approved plan mode plan (stage-checks.sh plan / plan-model)
 |     |- stack-detect.sh                # proposes Rust/Swift/Xcode gate commands (detect), names a missing toolchain (missing)
 |     |- mi-snapshot.py                 # inside MI (MI_SESSION_DATA): writes the session data snapshot (stages, question, cost, events, tabs)
 |     |- lesson-issue.py                # reports a general lesson as an issue on the Doer repo (prepare/send, stubbed gh in tests)

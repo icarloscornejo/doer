@@ -11,7 +11,8 @@
 #
 #   sample                     {"id","ts","usd"} for the current session (counter cross-check)
 #   enter <ID> [--file F]      register the current session for the ticket
-#   record <ID> [--file F]     print the cost record (one JSON object, exit 0)
+#   record <ID> [--file F]     print the cost record (one JSON object, exit 0); .plan says how the
+#                              plan was made (native plan mode or agent), its tokens and USD
 #   unknown "<reason>"         print an unknown record (fallback for prose)
 #   summary <ID> [--file F]    short text of the cost stored in the ticket metadata (exit 0)
 #   sum [--from D] [--to D] [<repo root>...]   cost, tokens and wall time of the closed tickets summed per
@@ -72,7 +73,7 @@ DAILY_HIT='if type == "object" and has($id) then (.[$id] | if type == "number" a
 SNAPSHOT_HIT='if type == "object" and .sessionId == $id then (.sessionCostUsd | if type == "number" and . >= 0 then . else null end) else empty end'
 BEST_VALUE='map(select(. != null)) | if length == 0 then null else max end'
 SAMPLE_OBJECT='{id: $id, ts: $ts, usd: $usd}'
-UNKNOWN_RECORD='{status: "unknown", total_usd: null, reason: $reason, scope: $scope, input_tokens: null, output_tokens: null, cache_read_tokens: null, cache_creation_tokens: null, sessions: [], by_stage: null, by_stage_reason: $reason, unassigned_usd: null, wall_seconds: null, active_seconds: null, model_seconds: null, tool_seconds: null, waiting_seconds: null, time_reason: $reason, recorded_at: $ts}'
+UNKNOWN_RECORD='{status: "unknown", total_usd: null, reason: $reason, scope: $scope, input_tokens: null, output_tokens: null, cache_read_tokens: null, cache_creation_tokens: null, sessions: [], by_stage: null, by_stage_reason: $reason, unassigned_usd: null, wall_seconds: null, active_seconds: null, model_seconds: null, tool_seconds: null, waiting_seconds: null, time_reason: $reason, plan: null, recorded_at: $ts}'
 ENTER_STATE='if (.cost_sessions | type) != "array" then "untracked" elif any(.cost_sessions[]?; type == "object" and .id == $id) then "registered" else "missing" end'
 SESSION_IDS='try ([.cost_sessions[]? | select(type == "object") | .id | select(type == "string")] | .[]) catch empty'
 ONE_OBJECT='length == 1 and (.[0] | type == "object")'
@@ -90,7 +91,7 @@ TRANSCRIPT_EVENTS='def amount: if type == "number" then . else 0 end;
 [split("\n")[] | fromjson? | select(type == "object")
   | {type, subtype, uuid, timestamp, requestId, isSidechain, compactMetadata,
      message: (.message | if type == "object" then {id, model, usage,
-       blocks: (.content | if type == "array" then [.[] | objects | {type, id, name, tool_use_id}] else [] end)} else null end)}] as $lines
+       blocks: (.content | if type == "array" then [.[] | objects | {type, id, name, tool_use_id, is_error, file: (.input | if type == "object" then .file_path else null end)}] else [] end)} else null end)}] as $lines
 # Time: only user and assistant lines are conversation events (a system note written while
 # nobody is there would split a real wait).
 | [$lines[] | select(.type == "user" or .type == "assistant")] as $talk
@@ -98,6 +99,8 @@ TRANSCRIPT_EVENTS='def amount: if type == "number" then . else 0 end;
 | ([$talk[] | select(.type == "assistant") | .timestamp as $at | (.message.blocks // [])[]
     | select(.type == "tool_use" and (.id | type) == "string" and (.name as $name | ["Agent", "Task", "AskUserQuestion", "ExitPlanMode"] | any(.[]; . == $name) | not))
     | {key: .id, value: $at}] | from_entries) as $calls
+| [$talk[] | .timestamp as $at | ($under_subagents or .isSidechain == true) as $side | (.message.blocks // [])[] | . + {at: $at, side: $side}] as $plan_blocks
+| [$plan_blocks[] | select(.type == "tool_result" and .is_error == true) | .tool_use_id] as $failed
 | ($lines | to_entries) as $all
 | {events: [$all[] | select(.value.type == "assistant" and (.value.message | type) == "object" and (.value.message.usage | type) == "object")
       | .value as $line | $line.message.usage as $usage
@@ -121,6 +124,18 @@ TRANSCRIPT_EVENTS='def amount: if type == "number" then . else 0 end;
          ts: $boundary.timestamp, pre: ($boundary.compactMetadata.preTokens | amount), post: ($boundary.compactMetadata.postTokens | amount),
          model: $previous.value.message.model, prev_ts: $previous.value.timestamp,
          prev_1h: ($previous.value.message.usage.cache_creation | if type == "object" then (.ephemeral_1h_input_tokens | amount) else 0 end)}],
+   # From the result of EnterPlanMode to the approved ExitPlanMode.
+   # shortcut: a planning pass that was never approved is not counted; count open spans when that cost matters.
+   plan_spans: (reduce ($plan_blocks[] | select(.side | not)) as $block ({names: {}, from: null, spans: []};
+      if $block.type == "tool_use" and ($block.id | type) == "string" and ($block.name == "EnterPlanMode" or $block.name == "ExitPlanMode") then .names[$block.id] = $block.name
+      elif $block.type == "tool_result" and $block.is_error != true and ($block.tool_use_id | type) == "string" then
+        .names[$block.tool_use_id] as $name
+        | if $name == "EnterPlanMode" then .from = $block.at
+          elif $name == "ExitPlanMode" and .from != null then .spans += [[.from, $block.at]] | .from = null
+          else . end
+      else . end) | .spans),
+   plan_writes: [$plan_blocks[] | select(.side and .type == "tool_use" and (.name == "Write" or .name == "Edit" or .name == "MultiEdit")
+      and (.file | type) == "string" and (.file | endswith($plan_path))) | select(.id as $id | any($failed[]; . == $id) | not) | .at],
    ticks: [$talk[].timestamp],
    # From the line before each answer, in the same thread, to the answer.
    model_spans: [(true, false) as $side | [$talk[] | select((.isSidechain == true) == $side)] as $thread
@@ -248,7 +263,8 @@ def times($time; $lo; $hi; $wall; $why):
 # same message in several files or sessions counts once, at its largest output, attributed
 # to the earliest occurrence.
 | ([$sessions[] | . as $session | ($by_sid[$session.id] // {found: false, files: []}) | select(.found == true) | .files[]
-    | {events: (.events | map(. + {sid: $session.id})), compactions: (.compactions | map(. + {sid: $session.id}))}]) as $files
+    | .plan_writes as $plan_writes
+    | {events: (.events | map(. + {sid: $session.id, plan_writes: $plan_writes})), compactions: (.compactions | map(. + {sid: $session.id, plan_writes: $plan_writes}))}]) as $files
 | ([$files[].events[]] | to_entries | map(.value + {pool_pos: .key})
     | group_by(if .mid == null then ["position", .pool_pos] else ["message", .mid] end)
     | map(sort_by([-(.o), .pool_pos]) | .[0])
@@ -333,6 +349,29 @@ def times($time; $lo; $hi; $wall; $why):
 # The ticket ends at its stage 5 close when it has one (a later re-record must not measure up to today);
 # stages is guarded because a bugfix ticket keeps strings there.
 | (($doc.stages | if type == "object" then .["5"] else null end) | if type == "object" then (.completed_at | epoch) else null end) as $stage5_end
+# How the plan was made. No usable created_at means no window, and only registered sessions count.
+| ($doc.created_at | epoch) as $plan_from | ($stage5_end // $now_epoch) as $plan_until
+| def in_plan_time: . != null and $plan_from != null and . >= $plan_from and . <= $plan_until;
+  ([$sessions[] | .id as $sid | ($by_sid[$sid] // {files: []}) | .files[] | {sid: $sid, plan_spans, plan_writes}]) as $plan_files
+| ([$plan_files[] | .sid as $sid | .plan_spans[] | {sid: $sid, lo: (.[0] | epoch), hi: (.[1] | epoch)}
+    | select((.lo | in_plan_time) and (.hi | in_plan_time))]) as $plan_spans
+| ([$plan_files[].plan_writes[] | epoch | select(in_plan_time)] | max) as $agent_at
+| ([$plan_spans[].hi] | max) as $native_at
+# The later of the last approval and the last agent write made the plan in force.
+| (if $agent_at == null and $native_at == null then null
+   elif $native_at == null or ($agent_at != null and $agent_at > $native_at) then "agent"
+   else "native" end) as $plan_how
+| def planning: map(select(. as $item | if $plan_how == "agent"
+      then ($item.t | in_plan_time) and any($item.plan_writes[]; epoch | in_plan_time)
+      else any($plan_spans[]; . as $span | $span.sid == $item.sid and ($item | in_window($span))) end));
+  (if $plan_how == null then null else
+    ($timed | planning) as $planned | ($compactions_at | planning) as $plan_compactions
+    | {stage: $plan_stage, how: $plan_how,
+       input_tokens: ($planned | total(.i)), output_tokens: ($planned | total(.o)),
+       cache_read_tokens: ($planned | total(.cr)), cache_creation_tokens: ($planned | total(.c5) + total(.c1)),
+       usd: (if ($reasons | length) > 0 then null else ($planned | usd_sum) + ($plan_compactions | usd_sum) end),
+       unpriced_models: (([$planned[] | .flags[]] + [$plan_compactions[] | .flag // empty]) | unique)}
+  end) as $plan
 | (($doc.created_at | epoch) as $created | ($stage5_end // $now_epoch) as $end
    | if $created == null or $end == null or $end < $created then null else ($end - $created | floor) end) as $wall
 | (($doc.created_at | epoch) as $created
@@ -358,6 +397,7 @@ def times($time; $lo; $hi; $wall; $why):
     by_stage: $stage_result.value,
     by_stage_reason: $stage_result.reason,
     unassigned_usd: $stage_result.unassigned,
+    plan: $plan,
     by_model: ($real | group_by(.model // "unknown model")
       | map({key: (.[0].model // "unknown model"),
              value: {input_tokens: total(.i), output_tokens: total(.o), cache_read_tokens: total(.cr), cache_creation_tokens: (total(.c5) + total(.c1)),
@@ -705,7 +745,8 @@ record_inner() {
       case "$file" in /*) paths+=("$file") ;; *) paths+=("$PWD/$file") ;; esac
       # Subagent files start from an empty context, so their lines are sidechain even without the flag.
       case "$file" in */subagents/*) under_subagents=true ;; *) under_subagents=false ;; esac
-      jq -cRs --argjson under_subagents "$under_subagents" "$TRANSCRIPT_EVENTS" "$file" >> "$WORK/files.jsonl" 2>/dev/null || true
+      # No leading slash, so a relative write of plan.md matches too.
+      jq -cRs --argjson under_subagents "$under_subagents" --arg plan_path ".doer/tickets/$TICKET/plan.md" "$TRANSCRIPT_EVENTS" "$file" >> "$WORK/files.jsonl" 2>/dev/null || true
     done
     if [ "$found" -eq 1 ]; then
       jq -cs --arg sid "$id" "$TRANSCRIPT_SESSION" "$WORK/files.jsonl" --args "${paths[@]}"
@@ -713,8 +754,9 @@ record_inner() {
       jq -nc --arg sid "$id" "$NO_TRANSCRIPT"
     fi
   done < <({ jq -r "$SESSION_IDS" "$TARGET" 2>/dev/null; echo "$sid"; } | awk 'NF && !seen[$0]++') > "$WORK/transcripts.json"
-  local record
-  record="$(jq -c --argjson sample "$sample" --arg now "$(now_iso)" --arg scope "$SCOPE_TEXT" \
+  local record plan_stage=2
+  [ "$TARGET_FILE_NAME" != bugfix.json ] || plan_stage=4
+  record="$(jq -c --argjson sample "$sample" --arg now "$(now_iso)" --arg scope "$SCOPE_TEXT" --arg plan_stage "$plan_stage" \
     --argjson rates "$rates_json" \
     --slurpfile transcripts "$WORK/transcripts.json" "${merge_def}${EPOCH_DEFS}${RECORD_PROGRAM}" "$TARGET")" || return 1
   add_crosscheck "$record"

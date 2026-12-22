@@ -1929,6 +1929,78 @@ new_doc XC-2 '{"created_at":"not a date"}'
 assert_eq "record: no usable created_at adds no crosscheck spend" "null" "$(cost_run record XC-2 | jq -r '.crosscheck_usd')"
 unset COST_CROSSCHECK_METRICS
 
+# --- DOER-28: cost.plan, how the plan was made (m-a stands for the planner, m-b for the rest) ---
+cost_case
+pl_tool() { # <ts> <message-id> <tool-use-id> <tool> <file_path> <input-tokens>: a priced call holding one tool_use
+  tx_line "$1" "$2" "r-$2" "$6" 1 0 0 m-a | jq -c --arg id "$3" --arg n "$4" --arg f "$5" \
+    '.message.content = [{type:"tool_use",id:$id,name:$n,input:(if $f == "" then {} else {file_path:$f} end)}]'
+}
+pl_done() { # <ts> <tool-use-id> [is_error]
+  jq -nc --arg ts "$1" --arg id "$2" --argjson err "${3:-false}" \
+    '{type:"user",timestamp:$ts,message:{content:[{type:"tool_result",tool_use_id:$id,is_error:$err}]}}'
+}
+pl_native() { # <mm>: a native pass in that minute, one search-free call inside
+  pl_tool "2026-01-01T00:$1:01Z" "n$1a" "en$1" EnterPlanMode "" 7; pl_done "2026-01-01T00:$1:02Z" "en$1"
+  pl_tool "2026-01-01T00:$1:30Z" "n$1b" "ex$1" ExitPlanMode "" 100; pl_done "2026-01-01T00:$1:40Z" "ex$1"
+}
+pl_doc() { # <ticket> <session-id> [created_at]
+  jq -nc --arg id "$2" --arg at "${3-2026-01-01T00:00:00Z}" \
+    '{status:"in_progress",cost_sessions:[{id:$id,ts:"2026-01-01T00:00:00Z",usd:null}],stages:{}} + (if $at == "" then {} else {created_at:$at} end)'
+}
+PL_FIELDS='.plan | [.stage, .how, .input_tokens, .output_tokens, .unpriced_models]'
+
+new_doc PL-1 "$(pl_doc x pl-1 | jq -c '.cost_sessions[0].id="pl-1"')"
+{
+  tx_line 2026-01-01T00:01:00Z b1 rb1 1000 1 0 0 m-b
+  pl_tool 2026-01-01T00:02:00Z e1 ep EnterPlanMode "" 7; pl_done 2026-01-01T00:02:01Z ep
+  tx_line 2026-01-01T00:03:00Z p1 rp1 100 1 0 0 m-a
+  pl_tool 2026-01-01T00:05:00Z p2 refused ExitPlanMode "" 100; pl_done 2026-01-01T00:05:01Z refused true
+  tx_line 2026-01-01T00:06:00Z p3 rp3 100 1 0 0 m-a
+  pl_tool 2026-01-01T00:07:00Z p4 approved ExitPlanMode "" 100; pl_done 2026-01-01T00:07:00Z approved
+  tx_line 2026-01-01T00:08:00Z a1 ra1 5000 1 0 0 m-b
+} | tx_put proj/pl-1.jsonl
+tx_line 2026-01-01T00:04:00Z s1 rs1 200 1 0 0 m-b | tx_put proj/pl-1/subagents/agent-search.jsonl
+REC="$(cost_run record PL-1)"
+assert_eq "cost plan: native counts only the calls between EnterPlanMode and the approval, search subagents included" \
+  '["2","native",600,5,[]]' "$(rec_field "$PL_FIELDS")"
+assert_eq "cost plan: native USD" "true" "$(usd_close "$(rec_field '.plan.usd')" 0.004282)"
+
+new_doc PL-2 "$(pl_doc PL-2 pl-2)"
+tx_line 2026-01-01T00:01:00Z b2 rb2 10 1 0 0 m-b | tx_put proj/pl-2.jsonl
+{
+  pl_tool 2026-01-01T00:02:00Z w1 wr1 Write "$PWD/.doer/tickets/PL-2/plan.md" 100; pl_done 2026-01-01T00:02:01Z wr1
+  tx_line 2026-01-01T00:03:00Z w2 rw2 50 1 0 0 m-a
+} | tx_put proj/pl-2/subagents/agent-planner.jsonl
+{
+  pl_tool 2026-01-01T00:04:00Z f1 wr2 Write "$PWD/.doer/tickets/PL-2/plan.md" 999; pl_done 2026-01-01T00:04:01Z wr2 true
+} | tx_put proj/pl-2/subagents/agent-failed.jsonl
+REC="$(cost_run record PL-2)"
+assert_eq "cost plan: agent counts only the subagent that wrote plan.md, not one whose write failed" \
+  '["2","agent",150,2,[]]' "$(rec_field "$PL_FIELDS")"
+assert_eq "cost plan: agent USD" "true" "$(usd_close "$(rec_field '.plan.usd')" 0.00154)"
+
+new_doc PL-3 "$(pl_doc PL-3 pl-3 | jq -c '.stages={"1":"complete","4":"complete"}')" --file bugfix.json
+pl_native 02 | tx_put proj/pl-3.jsonl
+REC="$(cost_run record PL-3 --file bugfix.json)"
+assert_eq "cost plan: a bugfix ticket reports its stage 4 while by_stage is null" \
+  '["4","native",100,null]' "$(rec_field '[.plan.stage, .plan.how, .plan.input_tokens, .by_stage]')"
+
+new_doc PL-4 "$(pl_doc PL-4 pl-4)"
+pl_native 05 | tx_put proj/pl-4.jsonl
+pl_tool 2026-01-01T00:02:00Z w3 wr3 Write ".doer/tickets/PL-4/plan.md" 999 | tx_put proj/pl-4/subagents/agent-a.jsonl
+assert_eq "cost plan: an approval after an agent write is the plan in force" '"native"' "$(cost_run record PL-4 | jq -c .plan.how)"
+
+new_doc PL-5 "$(pl_doc PL-5 pl-5 2026-06-01T00:00:00Z)"
+pl_native 02 | tx_put proj/pl-5.jsonl
+assert_eq "cost plan: an approval before the ticket was created does not count" "null" "$(cost_run record PL-5 | jq -c .plan)"
+new_doc PL-6 "$(pl_doc PL-6 pl-6 "")"
+pl_native 02 | tx_put proj/pl-6.jsonl
+assert_eq "cost plan: no usable created_at is no plan figure" "null" "$(cost_run record PL-6 | jq -c .plan)"
+new_doc PL-7 "$(pl_doc PL-7 pl-7)"
+tx_line 2026-01-01T00:01:00Z b7 rb7 10 1 0 0 m-b | tx_put proj/pl-7.jsonl
+assert_eq "cost plan: no planning at all is null" "[true,null]" "$(cost_run record PL-7 | jq -c '[has("plan"), .plan]')"
+assert_eq "cost plan: the unknown record has the key too" "[true,null]" "$(cost_run unknown "no reason" | jq -c '[has("plan"), .plan]')"
+
 unset CLAUDE_CODE_SESSION_ID COST_STATUSLINE_CACHE_DIR COST_MULTI_INSTANCE_DIR COST_PROJECTS_DIR COST_RATES_FILE MV_LOG
 cd "$JIRA_PROJECT_DIR" || exit 1
 

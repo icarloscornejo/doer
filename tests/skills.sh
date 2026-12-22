@@ -750,6 +750,25 @@ else
 fi
 rm -rf "$DL_TMP"
 
+# --- DOER-28: native plan mode in a ticket that runs alone ---
+for plan_doc in skills/doer/stages/02-plan.md skills/bugfix/stages/4-verdict.md; do
+  plan_text="$(cat "$REPO_ROOT/$plan_doc")"
+  for fixed in 'plan_mode: native' 'plan-model' 'EnterPlanMode' 'ExitPlanMode' 'no Opus agent' 'ask nothing'; do
+    hs_prose "$plan_doc: native run rule says '$fixed'" "$plan_text" "$fixed"
+  done
+done
+for plan_doc in skills/doer/stages/02-plan.md skills/bugfix/stages/4-verdict.md skills/bugfix/analyze.md; do
+  plan_text="$(cat "$REPO_ROOT/$plan_doc")"
+  hs_prose "$plan_doc: Bash in auto mode only reads" "$plan_text" 'only for commands that read'
+  hs_prose "$plan_doc: Bash stays banned in other modes" "$plan_text" 'never `Bash`'
+done
+MI_PLAN_LINE="$(grep -F 'EnterPlanMode' "$REPO_ROOT/lib/narration.md")"
+hs_prose "narration.md: the unpublished plan question needs the native rule" "$MI_PLAN_LINE" 'plan_mode: native'
+hs_prose "narration.md: the unpublished plan question needs unattended" "$MI_PLAN_LINE" 'unattended: true'
+hs_prose "state.md documents cost.plan" "$STATE_TEXT" 'cost.plan'
+hs_prose "state.md documents the kept plan" "$STATE_TEXT" 'approved plan kept'
+hs_prose "CHANGELOG has a DOER-28 entry" "$(cat "$REPO_ROOT/CHANGELOG.md")" 'DOER-28'
+
 dl_has "bugfix.json example artifacts_dir" "$BUGFIX_TEXT" '"artifacts_dir": "/Users/<user>/Downloads/doer/PDE-2779"'
 dl_has "Stage 0 stores the expanded path" "$BUGFIX_STAGE0" '`/Users/<user>/Downloads/doer/<KEY>`, never a literal `$HOME`'
 dl_has "Stage 2 downloads under artifacts_dir" "$(md_section "$BUGFIX_MD" '## Stage 2')" '"<artifacts_dir>/<path>"'

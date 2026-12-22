@@ -367,6 +367,16 @@ hs_rules 'commit_message: choose' 'gate_lock: bash /x/gate-lock.sh' 'pre_review_
 hs_run options HS-1
 assert_eq "options: run-rules lines win" "choose|bash /x/gate-lock.sh|true" "$(printf '%s' "$HS_OUT" | jq -r '"\(.commit_message)|\(.gate_lock)|\(.pre_review_is_gate)"')"
 
+hs_new options-native-alone
+hs_state_set '.no_pr = true'
+hs_rules 'plan_mode: native' 'unattended: true'
+cp .doer/tickets/HS-1/metadata.json .doer/tickets/HS-1/bugfix.json
+hs_run options HS-1
+assert_eq "options: plan_mode native holds with --no-pr and unattended" "native true single" "$(printf '%s' "$HS_OUT" | jq -r '"\(.plan_mode) \(.unattended) \(.commit_message)"')"
+rm .doer/tickets/HS-1/metadata.json
+hs_run options HS-1
+assert_eq "options: plan_mode native holds for a bugfix ticket too" "native true single" "$(printf '%s' "$HS_OUT" | jq -r '"\(.plan_mode) \(.unattended) \(.commit_message)"')"
+
 hs_new options-skip
 printf '{"skip_stages":[4,2]}' > .doer/config.json
 hs_run options HS-1

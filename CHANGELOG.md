@@ -4,6 +4,10 @@ All notable changes to the Doer Work Kit. Follows SemVer. History for 1.x throug
 
 ## Unreleased
 
+### Added
+
+- Native plan mode for a ticket that runs alone (DOER-28). The run rule `plan_mode: native` now works with `--no-pr` and `unattended: true` in `/wk:doer` (Stage 2) and `/wk:bugfix` (Stage 4): the session calls `EnterPlanMode`, plans itself without an Opus agent, and asks nothing. `stage-checks.sh plan-model` checks that Opus wrote the plan and keeps the approved text in `plan.md`, so a resumed session does not plan again. In auto mode `Bash` may read inside plan mode. The cost record says how the plan was made (`plan.how`, `native` or `agent`) with its tokens and USD. Without the run rule the flow is as before.
+
 ## 7.39.1
 
 ### Fixed

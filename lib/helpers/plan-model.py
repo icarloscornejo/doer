@@ -2,7 +2,9 @@
 """Which model wrote the plan, read from the session transcripts.
 
 plan-model.py <state file> <plan_model> file <plan path>
-plan-model.py <state file> <plan_model> native
+plan-model.py <state file> <plan_model> native [<plan path>]
+
+With a plan path, native keeps the approved plan there.
 
 Exit 0 prints the model id. Exit 1: the plan is not plan_model's. Exit 2: cannot decide
 (a transcript is missing or unreadable). 1 and 2 print one line on stderr.
@@ -80,6 +82,8 @@ def calls_of(path, side):
                     mode = None
                 result = row.get("toolUseResult")
                 call["result_path"] = result.get("filePath") if isinstance(result, dict) else None
+                call["plan"] = (result.get("plan") if isinstance(result, dict) else None) or call["input"].get("plan")
+                call["edited"] = isinstance(result, dict) and bool(result.get("planWasEdited"))
                 call["at"] = moment(row.get("timestamp"))
                 done.append(call)
     return done
@@ -115,6 +119,9 @@ def writes_to(calls, path):
 
 
 def matches(model, wanted):
+    if wanted == "any":
+        return True
+
     def bare(value):
         return re.sub(r"-\d{8}$", "", value.lower().replace("[1m]", ""))
     if "-" not in wanted:
@@ -158,7 +165,33 @@ def check_file(calls, plan, wanted):
     return last["model"]
 
 
-def check_native(calls, state, wanted):
+def keep_plan(approved, writes, keep, redo):
+    """Leaves the approved text in keep. Only a copy of an earlier approval is replaced."""
+    written = replay(writes)
+    text = approved[-1]["plan"] or written
+    if not text or (text != written and not approved[-1]["edited"]):
+        stop(1, "the approved plan is not what the transcripts show written in plan mode: %s" % redo)
+    try:
+        with open(keep, encoding="utf-8", newline="") as handle:
+            disk = handle.read()
+    except FileNotFoundError:
+        disk = None
+    except (OSError, UnicodeError) as error:
+        stop(2, "%s cannot be read: %s" % (keep, error))
+    if disk == text:
+        return
+    # An earlier approval may carry no text either: the same fallback as above.
+    earlier = [call["plan"] or replay([c for c in writes if c["at"] <= call["at"]]) for call in approved[:-1]]
+    if disk is not None and disk not in earlier:
+        stop(1, "%s is not the approved plan: delete it and run this again to keep the approved one, or %s" % (keep, redo))
+    try:
+        with open(keep, "w", encoding="utf-8", newline="") as handle:
+            handle.write(text)
+    except OSError as error:
+        stop(2, "%s cannot be written: %s" % (keep, error))
+
+
+def check_native(calls, state, wanted, keep=None):
     since = moment(state.get("created_at"))
     if since is None:
         stop(2, "the ticket has no readable created_at, so an approved plan cannot be matched to it")
@@ -170,25 +203,30 @@ def check_native(calls, state, wanted):
     if not plan:
         stop(1, "the approved plan names no plan file: %s" % redo)
     writes = writes_to(calls, plan)
+    if keep:  # a later draft nobody approved does not count
+        writes = [c for c in writes if c["at"] <= approved[-1]["at"]]
     if not writes:
         stop(1, "no write of the plan file %s is in the transcripts: %s" % (plan, redo))
     last = writes[-1]
     if not matches(last["model"], wanted) or last["mode"] != "plan":
         where = "in plan mode" if last["mode"] == "plan" else "outside plan mode"
         stop(1, "%s was last written by %s %s, plan_model is %s: %s" % (plan, last["model"], where, wanted, redo))
+    if keep:
+        keep_plan(approved, writes, keep, redo)
     return last["model"]
 
 
 def main(argv):
-    if len(argv) < 3 or argv[2] not in ("file", "native") or (argv[2] == "file") != (len(argv) == 4):
-        stop(2, "usage: plan-model.py <state file> <plan_model> file <plan path> | native")
+    if len(argv) not in (3, 4) or argv[2] not in ("file", "native") or (argv[2] == "file" and len(argv) != 4):
+        stop(2, "usage: plan-model.py <state file> <plan_model> file <plan path> | native [<plan path>]")
     try:
         with open(argv[0], encoding="utf-8") as handle:
             state = json.load(handle)
     except (OSError, ValueError) as error:
         stop(2, "%s cannot be read: %s" % (argv[0], error))
     calls = collect(state)
-    print(check_file(calls, argv[3], argv[1]) if argv[2] == "file" else check_native(calls, state, argv[1]))
+    keep = argv[3] if len(argv) == 4 else None
+    print(check_file(calls, keep, argv[1]) if argv[2] == "file" else check_native(calls, state, argv[1], keep))
 
 
 if __name__ == "__main__":
