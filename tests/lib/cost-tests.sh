@@ -1005,7 +1005,7 @@ assert_eq "cost-rates.json: every model has the five numeric rates" "true" \
   "$(jq '[.models[] | [.input, .output, .cache_read, .cache_write_5m, .cache_write_1h] | all(type == "number")] | all' "$COST_RATES_REAL" 2>/dev/null || echo false)"
 assert_eq "cost-rates.json: only claude-haiku-5-5 has a long_prompt tier" '["claude-haiku-5-5"]' \
   "$(jq -c '[.models | to_entries[] | select(.value.long_prompt != null) | .key]' "$COST_RATES_REAL" 2>/dev/null)"
-assert_eq "cost-rates.json: fast_multiplier 2 on Opus 5.5, 5 and 4.8 only" '["claude-opus-4-8","claude-opus-5","claude-opus-5-5"]' \
+assert_eq "cost-rates.json: fast_multiplier 2 on Fable and Mythos 5.2 and Opus 5.6, 5.5, 5 and 4.8 only" '["claude-fable-5-2","claude-mythos-5-2","claude-opus-4-8","claude-opus-5","claude-opus-5-5","claude-opus-5-6"]' \
   "$(jq -c '[.models | to_entries[] | select(.value.fast_multiplier == 2) | .key] | sort' "$COST_RATES_REAL" 2>/dev/null)"
 
 # every model id of the shipped table prices (real file, COST_RATES_FILE unset, from a temp dir,
@@ -1022,6 +1022,10 @@ while IFS='|' read -r model_id rate_in rate_out rate_read rate_w5 rate_w1; do
   assert_eq "cost table: $model_id prices 10000 tokens of each kind at the documented rates" '["known",[],true]' \
     "$(printf '%s' "$REC" | jq -c --argjson e "$expected_usd" '[.status, .unpriced_models, ((.total_usd - $e) | fabs) < 0.000000001]' 2>/dev/null)"
 done <<'RATES'
+claude-fable-5-2|8|40|0.2|10|16
+claude-mythos-5-2|8|40|0.2|10|16
+claude-opus-5-6|4|20|0.2|5|8
+claude-sonnet-5-6|2|10|0.1|2.5|4
 claude-fable-5-1|10|50|0.25|12.5|20
 claude-fable-5|10|50|1|12.5|20
 claude-mythos-5-1|10|50|0.25|12.5|20
