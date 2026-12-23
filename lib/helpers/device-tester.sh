@@ -5,7 +5,7 @@
 # Usage: device-tester.sh run <ID>
 #        device-tester.sh combine <ID> <tester.json> <analyzer.json> [--round N]
 #        device-tester.sh shadow <ID> <tester.json>
-#        device-tester.sh shadow-missing <ID>
+#        device-tester.sh shadow-missing <ID> [--base <ref>]
 #        device-tester.sh verify <ID> --base <ref> [--shadow]   (a bugfix ticket, Stage 6)
 #
 # run never fails the caller on a tester problem (status unavailable|failed, exit 0), so the
@@ -29,6 +29,10 @@ REDACT='def redact: gsub("(?i)bearer\\s+[^\\s\"'"'"']+"; "<redacted>")
   | gsub("[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}"; "<redacted>");
   def deep: walk(if type == "string" then redact else . end);'
 
+# Why the shadow tester has nothing to do on this ticket, or null when it has to run. An absent on_screen is unknown: it runs.
+NOT_APPLICABLE='def not_applicable: if (.runtime_build_command // "") == "" then "no runtime_build_command"
+  elif .ac.on_screen == [] then "no acceptance criterion can be seen on a screen" else null end;'
+
 # tester_setup: sets tester, app_config, artifacts and work (removed on exit).
 tester_setup() {
   local options
@@ -48,6 +52,7 @@ fail_result() { # <artifact name> <status> <reason>: prints a redacted not-ok re
 # its redacted result (status ok|unavailable|failed). Never fails the caller on a tester problem.
 invoke_tester() {
   local request="$1" name="$2" dir="${3:-.}" seconds_limit started exit_code=0 seconds reason
+  rm -f "$artifacts/$name-response.json" # a killed run must not leave an earlier answer
   cp "$request" "$artifacts/$name-request.json"
   set -- ; [ -z "$app_config" ] || set -- --app-config "$app_config"
   # shortcut: the tester gets 540 s (the Bash tool maximum is 600 s), raise DEVICE_TESTER_TIMEOUT only with a longer tool timeout.
@@ -66,6 +71,9 @@ invoke_tester() {
   jq -c --argjson seconds "$seconds" "$REDACT"'{status: "ok", reason: null, verdicts, evidence: (.evidence // {}), logs: (.logs // ""),
     recommendation: (.recommendation // null), cost_usd: (.cost_usd // null), seconds: $seconds} | deep' "$work/out" | tee "$artifacts/$name-response.json"
 }
+
+response="$TICKET_DIR/artifacts/device-tester-response.json"
+run_first="device-tester.sh: the shadow tester has to run first (item 3b of 03-build.md): $HERE/device-tester.sh run $TICKET_ID > $TICKET_DIR/tester.json"
 
 case "$CMD" in
   run)
@@ -192,20 +200,42 @@ case "$CMD" in
 
   shadow)
     [ $# -ge 1 ] || usage
+    [ -f "$TICKET_DIR/artifacts/device-tester-request.json" ] || [ -f "$response" ] || { echo "$run_first" >&2; exit 1; }
     shadow_file="$TICKET_DIR/device-tester-shadow.json"; trap 'rm -f "$shadow_file"' EXIT
     # An empty or unreadable tester result (the run step itself died) is still recorded, as failed.
     source_result="$(jq -c 'select(.status | type == "string")' "$1" 2>/dev/null || true)"
     [ -n "$source_result" ] || source_result='{"status":"failed","reason":"no tester result"}'
     printf '%s' "$source_result" | jq -c --arg now "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$REDACT"'{status, reason: (.reason // null), ac_verdicts: (.verdicts // null), evidence: (.evidence // null),
       recommendation: (.recommendation // null), seconds: (.seconds // null), cost_usd: (.cost_usd // null), recorded_at: $now} | deep' > "$shadow_file"
-    "$HERE/metadata.sh" write "$TICKET_ID" '.stages["4"] = ((.stages["4"] // {}) + {shadow: $s[0]})' --slurpfile s "$shadow_file" > /dev/null
+    "$HERE/metadata.sh" write "$TICKET_ID" "$NOT_APPLICABLE"'.stages["4"] = ((.stages["4"] // {}) + {shadow:
+      (if $s[0].status != "ok" and not_applicable then {status: "not_applicable", reason: not_applicable, recorded_at: $s[0].recorded_at} else $s[0] end)})' \
+      --slurpfile s "$shadow_file" > /dev/null
     ;;
 
   shadow-missing)
-    # Last resort when the shadow run cannot start: leaves a record so the entry gate lets Stage 4 skip.
-    "$HERE/metadata.sh" write "$TICKET_ID" '.stages["4"] |= (if .shadow then . else
-      (. // {}) + {shadow: {status: "unavailable", reason: "shadow tester step did not run", recorded_at: $now}} end)' \
-      --arg now "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > /dev/null
+    # Records why there is no shadow run. The caller's word is never enough: only the tester's own answer or git is. Exit 1 prints what to run.
+    diff=unknown
+    if [ $# -gt 0 ]; then
+      [ $# -eq 2 ] && [ "$1" = --base ] && [ -n "$2" ] || usage
+      diff="$("$HERE/git-checks.sh" classify-diff "$2")" || exit 2
+      # classify-diff also calls an empty diff non-runtime: that is a wrong base, not a reason to skip.
+      ! git diff --quiet "$2"...HEAD || diff=empty
+    fi
+    meta="$("$HERE/metadata.sh" read "$TICKET_ID")" || exit 2
+    tried="$(jq -c 'select(.status | type == "string")' "$response" 2>/dev/null || true)"
+    record="$(printf '%s' "$meta" | jq -c --argjson tried "${tried:-null}" --arg diff "$diff" --arg now "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$REDACT$NOT_APPLICABLE"'
+      if .stages["4"].shadow then "kept"
+      elif not_applicable then {status: "not_applicable", reason: not_applicable, recorded_at: $now}
+      elif $tried.status == "unavailable" then {status: "unavailable", reason: ("shadow tester step did not run: " + ($tried.reason // "no reason") | redact), recorded_at: $now}
+      elif $tried then "unrecorded"
+      elif $diff == "non-runtime" then {status: "not_applicable", reason: "no runtime change in the diff", recorded_at: $now}
+      else "pending" end')" || exit 2
+    case "$record" in
+      '"kept"') ;;
+      '"pending"') echo "$run_first" >&2; exit 1 ;;
+      '"unrecorded"') echo "device-tester.sh: the tester ran, record its result: $HERE/device-tester.sh shadow $TICKET_ID $response" >&2; exit 1 ;;
+      *) "$HERE/metadata.sh" write "$TICKET_ID" '.stages["4"] = ((.stages["4"] // {}) + {shadow: $s})' --argjson s "$record" > /dev/null || exit 2 ;;
+    esac
     ;;
 
   *) usage ;;

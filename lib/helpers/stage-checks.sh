@@ -541,10 +541,15 @@ transition_run() {
     out="$(options_run)" || return 2
     if printf '%s' "$out" | jq -e '.skip_stages | index(4) != null' >/dev/null; then
       # A configured skip with the shadow tester on waits for its record (device-tester.sh shadow or shadow-missing).
-      if printf '%s' "$out" | jq -e '.device_tester != null and .device_tester_shadow == true' >/dev/null \
-        && jq -e '((.runtime_build_command // "") != "") and (.stages["4"].shadow == null)' "$TARGET" >/dev/null 2>&1; then
-        echo '{"stop":null,"shadow_pending":true}'
-        return 0
+      if printf '%s' "$out" | jq -e '.device_tester != null and .device_tester_shadow == true' >/dev/null; then
+        # shadow-missing owns the rule: 0 is a record (kept or not_applicable), 1 means the tester has to run or its result is not recorded.
+        local missing=0
+        "$HERE/device-tester.sh" shadow-missing "$TICKET_ID" >/dev/null 2>&1 || missing=$?
+        case "$missing" in
+          0) ;;
+          1) echo '{"stop":null,"shadow_pending":true}'; return 0 ;;
+          *) return 2 ;;
+        esac
       fi
       "$HERE/metadata.sh" skip-stage4 "$TICKET_ID" --by "$(printf '%s' "$out" | jq -r '.skip_by')" >/dev/null || return 2
       echo '{"stop":null,"skipped_stage":4}'

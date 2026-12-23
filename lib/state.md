@@ -110,7 +110,7 @@ A `general` lesson (about Doer itself) is also reported as an issue on github.co
   "created_at": "<ISO8601>", "completed_at": null,
   "intake": {"description": "...", "raw_acs": "... | derive", "context": "...",
               "prior_work": {"exists": false}, "tracker": null},
-  "ac": {"in_scope": ["AC-1: ..."], "candidates": [], "out_of_scope": [], "open_questions_resolved": [],
+  "ac": {"in_scope": ["AC-1: ..."], "on_screen": ["AC-1"], "candidates": [], "out_of_scope": [], "open_questions_resolved": [],
           "merged": [], "source_map": [], "discarded_intake_items": [],
           "applicable_lessons": [], "self_review": {"ran": false, "reason": "disabled"}},
   "plan": {"files": [], "steps": [], "tests": [], "risks": [], "assumptions": []},
@@ -204,10 +204,10 @@ Since 7.9.0, each `ac.source_map` row also carries `origins` (the ticket bullet(
 | `gate_lock` | a command that runs another command, such as `bash /path/gate-lock.sh` | none |
 | `pre_review_is_gate` | `true`: Stage 3 runs the suite once, in the final-HEAD `pre-review` | `false` |
 | `device_tester` (+ `device_tester_app_config`) | a command, optionally with an app config path. Resolves per key: run-rules, `.doer/config.json`, then the global preferences (`preferences.sh get-key`). Printed as `{command, app_config}` | none: Stage 4 is unchanged |
-| `device_tester_shadow` | `true`: with Stage 4 skipped by config and a runtime diff, the tester still runs after Stage 3 and only records `stages.4.shadow`. The `transition entry` gate enforces it: with Stage 4 skipped by config, `device_tester`, this option, a `runtime_build_command` and no `stages.4.shadow`, it answers `shadow_pending: true` and skips nothing until the record exists (`device-tester.sh shadow`, or `shadow-missing` as the last resort). Without a `skip_stages` entry Stage 4 runs; without `device_tester` a configured skip is plain | `false` |
+| `device_tester_shadow` | `true`: with Stage 4 skipped by config and a runtime diff, the tester still runs after Stage 3 and only records `stages.4.shadow`. The `transition entry` gate enforces it: with Stage 4 skipped by config, `device_tester`, this option and no `stages.4.shadow`, a ticket with no `runtime_build_command` or with `ac.on_screen: []` (absent means unknown) is recorded as `not_applicable`; any other answers `shadow_pending: true` and skips nothing until the record exists (`device-tester.sh shadow`, or `shadow-missing` when the tester itself answered `unavailable`). A diff with no runtime change is also `not_applicable` (`shadow-missing --base`). Without a `skip_stages` entry Stage 4 runs; without `device_tester` a configured skip is plain | `false` |
 | `unattended` | `true`: nobody answers, so Stage 4 asks nothing, never accepts a NOT_EXERCISED AC and stops with the question; with the run rule `plan_mode: native`, Stage 2 (bugfix Stage 4) asks nothing either. Only ever set explicitly (a `run-rules.md` alone does not mean it) | `false` |
 
-`stages.4.shadow` (written by `device-tester.sh shadow`, never required): `{status: ok|unavailable|failed, reason, ac_verdicts, evidence, recommendation, seconds, cost_usd, recorded_at}`, all redacted. `.doer/tickets/<ID>/artifacts/` holds the redacted tester request and response.
+`stages.4.shadow` (written by `device-tester.sh shadow` and `shadow-missing`, never required): `{status: ok|unavailable|failed|not_applicable, reason, ac_verdicts, evidence, recommendation, seconds, cost_usd, recorded_at}`, all redacted. `.doer/tickets/<ID>/artifacts/` holds the redacted tester request and response.
 
 A skipped Stage 4 has `skipped_acknowledged_by` `config` or `run-rules` (never `dev`), set by `metadata.sh skip-stage4`.
 

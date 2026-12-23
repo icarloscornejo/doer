@@ -148,4 +148,4 @@ bash tests/helpers.sh && bash tests/hooks.sh && bash tests/skills.sh
 
 ---
 
-<p align="center"><sub>Plugin version 7.40.0. MIT licensed.</sub></p>
+<p align="center"><sub>Plugin version 7.40.1. MIT licensed.</sub></p>

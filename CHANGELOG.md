@@ -2,6 +2,12 @@
 
 All notable changes to the Doer Work Kit. Follows SemVer. History for 1.x through 6.9.0 is archived at [`docs/CHANGELOG-archive-6x.md`](./docs/CHANGELOG-archive-6x.md).
 
+## 7.40.1
+
+### Fixed
+
+- **A ticket without screens is no longer counted as a device tester that did not run (DOER-30).** With no `runtime_build_command`, or no acceptance criterion that can be seen on a screen (the new `ac.on_screen`), `stages.4.shadow` is `not_applicable` with its reason, and the shadow scorecard leaves it out of every number and says how many there were. A run that is due can no longer be skipped on the session's word: `device-tester.sh shadow-missing` refuses and prints the command to run, unless the tester was started and answered that it cannot run, and `shadow` records nothing when no run was tried. A diff with no runtime change is `not_applicable` too. Older records read as before.
+
 ## 7.40.0
 
 ### Added

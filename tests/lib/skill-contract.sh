@@ -131,7 +131,7 @@ check_step55 "pause sets stages.1.status to in_progress, never pending" \
 AC_BLOCK="$(awk '/^"ac": \{/{grab=1} grab{print} grab&&/^\}/{exit}' "$AC_MD")"
 if [ -n "$AC_BLOCK" ]; then pass "ac JSON block found in 01-ac.md"; else fail "ac JSON block found in 01-ac.md"; fi
 
-for field in in_scope candidates out_of_scope open_questions_resolved merged source_map discarded_intake_items applicable_lessons self_review; do
+for field in in_scope on_screen candidates out_of_scope open_questions_resolved merged source_map discarded_intake_items applicable_lessons self_review; do
   if printf '%s\n' "$AC_BLOCK" | grep -qF "\"$field\""; then
     pass "01-ac.md ac block has '$field'"
   else

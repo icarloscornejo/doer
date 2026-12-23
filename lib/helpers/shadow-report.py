@@ -32,6 +32,8 @@ def stage4_record(meta: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     shadow = ((meta.get("stages") or {}).get("4") or {}).get("shadow")
     if not isinstance(shadow, dict):
         return None
+    if shadow.get("status") == "not_applicable":
+        return {"not_applicable": True}
     if shadow.get("status") != "ok":
         return {"ok": False}
     verdicts, evidence = shadow.get("ac_verdicts") or {}, shadow.get("evidence") or {}
@@ -58,6 +60,7 @@ def bugfix_record(record: Any) -> Optional[Dict[str, Any]]:
 def read_ticket(folder: str) -> Tuple[Optional[Dict[str, Any]], int]:
     """(record or None, unreadable files)."""
     skipped = 0
+    nothing_to_see = None  # kept only when no other file holds a run
     for name in ("metadata.json", "bugfix.json", "device-verification.json"):
         path = os.path.join(folder, name)
         if not os.path.isfile(path):
@@ -69,9 +72,11 @@ def read_ticket(folder: str) -> Tuple[Optional[Dict[str, Any]], int]:
         except (OSError, ValueError, AttributeError):
             skipped += 1
             continue
-        if record:
+        if record and record.get("not_applicable"):
+            nothing_to_see = record
+        elif record:
             return record, skipped
-    return None, skipped
+    return nothing_to_see, skipped
 
 
 def load_outcomes(path: Optional[str]) -> Tuple[Dict[Tuple[str, str], Dict[str, Any]], int]:
@@ -131,6 +136,8 @@ def criterion(stats: Dict[str, Any], limits: Dict[str, float]) -> Dict[str, Any]
 
 
 def summarize(tickets: List[Dict[str, Any]], skipped: int, bad_limits: Dict[str, float]) -> Dict[str, Any]:
+    total = len(tickets)
+    tickets = [ticket for ticket in tickets if not ticket.get("not_applicable")]
     counts = {verdict: 0 for verdict in VERDICTS}
     for ticket in tickets:
         for verdict in ticket.get("verdicts", {}).values():
@@ -143,7 +150,7 @@ def summarize(tickets: List[Dict[str, Any]], skipped: int, bad_limits: Dict[str,
         "cost_per_ticket": round(sum(costs) / len(costs), 4) if costs else None,
         "outcomes_checked": sum(t.get("checked", 0) for t in tickets),
         "false_pass": sum(t.get("false_pass", 0) for t in tickets), "false_fail": sum(t.get("false_fail", 0) for t in tickets),
-        "skipped": skipped}
+        "not_applicable": total - len(tickets), "skipped": skipped}
     stats["criterion"] = criterion(stats, bad_limits)
     return stats
 

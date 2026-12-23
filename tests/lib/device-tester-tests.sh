@@ -133,6 +133,7 @@ assert_eq "combine: bearer tokens, JSON-style keys and spaced assignments are re
 dt_combine "$T_PASS" '{"ac_verdicts":{"AC-1":"PASS","AC-2":"PASS"},"evidence":{"AC-1":"a1","AC-2":"a2"},"recommendation":"RETURN_TO_BUILD","rationale":"r"}'
 assert_eq "combine: an analyzer that returns to build is never softened to APPROVE" "RETURN_TO_BUILD" "$(printf '%s' "$DT_OUT" | jq -r '.recommendation')"
 : > empty.json
+"$DT_SH" run DT-1 > /dev/null # a run that died leaves its request behind
 "$DT_SH" shadow DT-1 empty.json > /dev/null; DT_RC=$?
 assert_eq "shadow: an empty tester result is recorded as failed, not blocked" "0|failed|no tester result" "$DT_RC|$(dt_state '.stages["4"].shadow | "\(.status)|\(.reason)"' | tr -d '"')"
 
@@ -244,7 +245,7 @@ dt_gate() { # dt_gate <name> [<run-rules line>...]: a ticket at current_stage 4 
 }
 dt_gate gate-pending
 assert_eq "entry gate: shadow options, build command and no record give shadow_pending and no skip" "0|true|4|pending" "$DT_RC|$(printf '%s' "$DT_OUT" | jq -r '.shadow_pending')|$(dt_state '.current_stage')|$(dt_state '.stages["4"].status' | tr -d '"')"
-"$DT_SH" shadow-missing DT-1 > /dev/null
+FAKE_TESTER_MODE=exit2 "$DT_SH" run DT-1 > /dev/null
 DT_OUT="$("$STAGE_CHECKS_SH" transition DT-1 entry 2>/dev/null)"
 assert_eq "entry gate: once a record exists the skip goes through" "5|skipped|4" "$(dt_state '.current_stage')|$(dt_state '.stages["4"].status' | tr -d '"')|$(printf '%s' "$DT_OUT" | jq -r '.skipped_stage')"
 dt_gate gate-recorded
@@ -274,8 +275,77 @@ DT_OUT="$("$STAGE_CHECKS_SH" transition DT-1 entry 2>/dev/null)"
 assert_eq "entry gate: a skip without device_tester is a plain skip, nothing pending" "null|4|5|skipped" "$(printf '%s' "$DT_OUT" | jq -r '.shadow_pending')|$(printf '%s' "$DT_OUT" | jq -r '.skipped_stage')|$(dt_state '.current_stage')|$(dt_state '.stages["4"].status' | tr -d '"')"
 
 dt_new shadow-missing
+mkdir -p .doer/tickets/DT-1/artifacts
+printf '%s\n' '{"status":"unavailable","reason":"no device token=abc123"}' > .doer/tickets/DT-1/artifacts/device-tester-response.json
 "$DT_SH" shadow-missing DT-1 > /dev/null; DT_RC=$?
-assert_eq "shadow-missing: writes an unavailable record with the reason" "0|unavailable|shadow tester step did not run" "$DT_RC|$(dt_state '.stages["4"].shadow | "\(.status)|\(.reason)"' | tr -d '"')"
+assert_eq "shadow-missing: stores what stopped the run, redacted" "0|unavailable|shadow tester step did not run: no device <redacted>" "$DT_RC|$(dt_state '.stages["4"].shadow | "\(.status)|\(.reason)"' | tr -d '"')"
 "$METADATA_SH" write DT-1 '.stages["4"].shadow.reason = "kept"' > /dev/null
 "$DT_SH" shadow-missing DT-1 > /dev/null; DT_RC=$?
 assert_eq "shadow-missing: never overwrites an existing record" "0|kept" "$DT_RC|$(dt_state '.stages["4"].shadow.reason' | tr -d '"')"
+
+# DOER-30: a ticket with nothing to see on a screen is not_applicable, and a due run needs a reason.
+dt_record() { dt_state '.stages["4"].shadow | "\(.status)|\(.reason)"' | tr -d '"'; }
+dt_case() { dt_new "$1"; "$METADATA_SH" write DT-1 "$2" > /dev/null; }
+for DT_CASE in 'del(.runtime_build_command)' '.runtime_build_command = null' '.runtime_build_command = ""'; do
+  dt_case na-build "$DT_CASE"
+  "$DT_SH" shadow-missing DT-1 > /dev/null 2>&1; DT_RC=$?
+  assert_eq "shadow-missing: no build command is not_applicable ($DT_CASE)" "0|not_applicable|no runtime_build_command" "$DT_RC|$(dt_record)"
+done
+dt_case na-screen '.ac.on_screen = []'
+"$DT_SH" shadow-missing DT-1 > /dev/null 2>&1; DT_RC=$?
+assert_eq "shadow-missing: no criterion on a screen is not_applicable" "0|not_applicable|no acceptance criterion can be seen on a screen" "$DT_RC|$(dt_record)"
+for DT_CASE in '.' '.ac.on_screen = ["AC-1"]'; do
+  dt_case due "$DT_CASE"
+  "$DT_SH" shadow-missing DT-1 > /dev/null 2> err; DT_RC=$?
+  assert_eq "shadow-missing: a due run never tried prints the run command ($DT_CASE)" "1|1|null" "$DT_RC|$(grep -c 'device-tester.sh run DT-1' err | tr -d ' ')|$(dt_state '.stages["4"].shadow')"
+done
+dt_new reason-flag
+"$DT_SH" shadow-missing DT-1 --reason "no emulator" > /dev/null 2>&1; DT_RC=$?
+assert_eq "shadow-missing: the caller cannot give the reason" "2|null" "$DT_RC|$(dt_state '.stages["4"].shadow')"
+dt_new tried-exit2
+FAKE_TESTER_MODE=exit2 "$DT_SH" run DT-1 > /dev/null
+"$DT_SH" shadow-missing DT-1 > /dev/null 2>&1; DT_RC=$?
+assert_eq "shadow-missing: the tester answered that it cannot run" "0|unavailable|shadow tester step did not run: no device attached" "$DT_RC|$(dt_record)"
+for DT_MODE in ok crash; do
+  dt_new "tried-$DT_MODE"
+  FAKE_TESTER_MODE="$DT_MODE" "$DT_SH" run DT-1 > /dev/null
+  "$DT_SH" shadow-missing DT-1 > /dev/null 2> err; DT_RC=$?
+  assert_eq "shadow-missing: a run that is $DT_MODE goes through shadow" "1|1|null" "$DT_RC|$(grep -c 'device-tester.sh shadow DT-1' err | tr -d ' ')|$(dt_state '.stages["4"].shadow')"
+done
+dt_new shadow-untried
+"$DT_SH" shadow DT-1 nothing.json > /dev/null 2>&1; DT_RC=$?
+assert_eq "shadow: without a tried run nothing is recorded" "1|null" "$DT_RC|$(dt_state '.stages["4"].shadow')"
+dt_new stale-response
+FAKE_TESTER_MODE=exit2 "$DT_SH" run DT-1 > /dev/null
+printf '%s\n' 'device_tester: ls .doer/tickets/DT-1/artifacts > seen.txt; exit 2' > .doer/tickets/DT-1/run-rules.md
+"$DT_SH" run DT-1 > /dev/null
+assert_eq "run: the older response is gone when the tester starts" "device-tester-request.json" "$(tr '\n' ' ' < seen.txt | sed 's/ $//')"
+# --base: the helper asks git itself whether the diff has anything to run.
+dt_new base-diff
+git init -q . && git config user.email t@example.com && git config user.name t && echo .doer/ > .gitignore && git add .gitignore && git commit -q -m base
+DT_BASE="$(git rev-parse HEAD)"
+"$DT_SH" shadow-missing DT-1 --base nope > /dev/null 2>&1
+assert_eq "shadow-missing: an unusable base is exit 2" "2" "$?"
+"$DT_SH" shadow-missing DT-1 --base HEAD > /dev/null 2>&1
+assert_eq "shadow-missing: an empty diff keeps the run due" "1|null" "$?|$(dt_state '.stages["4"].shadow')"
+echo x > app.py && git add app.py && git commit -q -m code
+"$DT_SH" shadow-missing DT-1 --base "$DT_BASE" > /dev/null 2>&1
+assert_eq "shadow-missing: a runtime diff keeps the run due" "1|null" "$?|$(dt_state '.stages["4"].shadow')"
+DT_BASE="$(git rev-parse HEAD)"; echo y > README.md && git add README.md && git commit -q -m docs
+"$DT_SH" shadow-missing DT-1 --base "$DT_BASE" > /dev/null 2>&1; DT_RC=$?
+assert_eq "shadow-missing: a diff with no runtime change is not_applicable" "0|not_applicable|no runtime change in the diff" "$DT_RC|$(dt_record)"
+for DT_CASE in 'del(.runtime_build_command)' '.ac.on_screen = []'; do
+  dt_new gate-na
+  printf '%s\n' 'skip_stages: [4]' 'device_tester_shadow: true' >> .doer/tickets/DT-1/run-rules.md
+  "$METADATA_SH" write DT-1 "$DT_CASE | .current_stage = 4" > /dev/null
+  "$STAGE_CHECKS_SH" transition DT-1 entry > /dev/null 2>&1
+  assert_eq "entry gate: nothing to see records not_applicable and skips ($DT_CASE)" "not_applicable|skipped" "$(dt_state '.stages["4"].shadow.status' | tr -d '"')|$(dt_state '.stages["4"].status' | tr -d '"')"
+done
+dt_case na-shadow 'del(.runtime_build_command)'
+"$DT_SH" run DT-1 > tester.json; "$DT_SH" shadow DT-1 tester.json > /dev/null
+assert_eq "shadow: a run without a build command is not_applicable, not failed" "not_applicable|no runtime_build_command" "$(dt_record)"
+dt_new gate-no-shadow-record
+printf '%s\n' 'skip_stages: [4]' >> .doer/tickets/DT-1/run-rules.md
+"$METADATA_SH" write DT-1 'del(.runtime_build_command) | .current_stage = 4' > /dev/null
+"$STAGE_CHECKS_SH" transition DT-1 entry > /dev/null 2>&1
+assert_eq "entry gate: without the shadow option no shadow record is written" "null" "$(dt_state '.stages["4"].shadow')"

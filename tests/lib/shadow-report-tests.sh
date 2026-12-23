@@ -79,3 +79,20 @@ sr_run --outcomes "$SR_ROOT/nope.jsonl" "$SR_A" >/dev/null; assert_eq "shadow-re
 mkdir -p "$SR_ROOT/other/alpha/.doer/tickets"
 sr_run "$SR_A" "$SR_ROOT/other/alpha" >/dev/null; assert_eq "shadow-report: two repos with one name is exit 2" '2' "$?"
 REPORT="$(sr_run "$SR_A" "$SR_A/")"; assert_eq "shadow-report: the same repo twice counts once" '3' "$(rj '.repos.alpha.tickets')"
+
+# --- DOER-30: not_applicable is out of every count ---
+SR_N="$(sr_repo delta)"
+SR_NA='{"status":"not_applicable","reason":"no runtime_build_command"}'
+sr_stage4 "$SR_N" N-1 '["AC-1"]' "$SR_NA"
+sr_stage4 "$SR_N" N-2 '["AC-1"]' "$SR_NA"
+sr_stage4 "$SR_N" N-3 '["AC-1"]' "$SR_NA"
+sr_stage4 "$SR_N" N-4 '["AC-1"]' '{"status":"ok","ac_verdicts":{"AC-1":"PASS"},"evidence":{"AC-1":"log line"}}'
+REPORT="$(sr_run "$SR_N")"
+assert_eq "shadow-report: not_applicable is out of every count and is reported" '[1,0,1,3]' "$(rj '.repos.delta | [.tickets,.not_ok,.runtime_acs,.not_applicable]')"
+assert_eq "shadow-report: not_applicable tickets do not fail max_not_ok_pct" 'false' "$(rj '.repos.delta.criterion.failed | index("max_not_ok_pct") != null')"
+sr_stage4 "$SR_N" N-5 '["AC-1"]' '{"status":"unavailable","reason":"shadow tester step did not run"}'
+REPORT="$(sr_run "$SR_N")"
+assert_eq "shadow-report: an old unavailable record still counts as not_ok" '[2,1]' "$(rj '.repos.delta | [.tickets,.not_ok]')"
+sr_bugfix "$SR_N" N-1 '{"shadow":true,"outcome":"PASS"}'
+REPORT="$(sr_run "$SR_N")"
+assert_eq "shadow-report: a not_applicable metadata.json does not hide the bugfix record" '[3,2]' "$(rj '.repos.delta | [.tickets,.not_applicable]')"

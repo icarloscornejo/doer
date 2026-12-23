@@ -71,9 +71,13 @@ To update the plugin: `/plugins` panel, `wk`, Update now; or
   NOT_EXERCISED AC. `device_tester_shadow: true` runs the tester after Stage 3 when Stage 4
   is skipped by config and only records `stages.4.shadow`; nothing blocks the ticket, but the
   entry gate (`stage-checks.sh transition <ID> entry`) answers `shadow_pending: true` and does not
-  skip Stage 4 until that record exists, so the step cannot be forgotten. `device-tester.sh
-  shadow-missing <ID>` records `unavailable` ("shadow tester step did not run") when no record
-  exists, never overwrites one, and is the last resort when the shadow run cannot start. Doer
+  skip Stage 4 until that record exists, so the step cannot be forgotten. A ticket with no
+  `runtime_build_command`, or whose `ac.on_screen` is `[]`, is recorded as `not_applicable` with
+  its reason and nothing waits; so is a diff with no runtime change (`shadow-missing <ID> --base
+  <ref>`). For any other ticket the session cannot say why there is no run: `shadow-missing`
+  records `unavailable` ("shadow tester step did not run: ...") only when the tester was started
+  and answered that it cannot run, else it exits 1 and prints the command to run. `shadow` records
+  nothing when no run was tried, and no record is ever overwritten by `shadow-missing`. Doer
   never assumes a tester: no `skip_stages` runs Stage 4, a skip without `device_tester` is plain.
   Contract: `<command> [--app-config <path>]`, request JSON on stdin
   (`ticket`, `acs`, `runtime_build_command`, `marker`, `artifacts_dir`); exit 0 with stdout
@@ -93,7 +97,7 @@ To update the plugin: `/plugins` panel, `wk`, Update now; or
   Counts: `tickets`, `not_ok` (the tester was unavailable or failed), `runtime_acs`, `PASS`,
   `FAIL`, `NOT_EXERCISED`, `median_seconds` and `cost_per_ticket` (ok records only; a bugfix
   record adds its two runs), `outcomes_checked`, `false_pass`, `false_fail`, `skipped` (unreadable
-  files). A Stage 4 verdict follows the `combine` rule: ACs come from `ac.in_scope`, a missing
+  files) and `not_applicable` (tickets with nothing to see, left out of every other number). A Stage 4 verdict follows the `combine` rule: ACs come from `ac.in_scope`, a missing
   verdict or a PASS without evidence is NOT_EXERCISED. A bugfix record is one `AC-1`; UNCLEAR
   counts as NOT_EXERCISED on purpose.
   The outcomes file has one JSON line per ticket and AC, filled by the orchestrator from later
