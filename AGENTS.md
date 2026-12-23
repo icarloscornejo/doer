@@ -55,9 +55,10 @@ doer/
 |- lessons/                            # global, cross-project
 |- tests/helpers.sh                    # smoke tests for lib/helpers/*
 |- tests/hooks.sh                      # smoke tests for the PreToolUse guards + hooks/*-restore.py
-|- tests/skills.sh                     # meta-tests for tests/lib/{skill,helper}-contract.sh (real repo passes, mutations fail)
+|- tests/skills.sh                     # meta-tests for tests/lib/{skill,helper,version}-contract.sh (real repo passes, mutations fail)
 |- tests/lib/skill-contract.sh         # contract checker for skills/doer/stages/01-ac.md + lib/state.md
 |- tests/lib/helper-contract.sh        # contract checker: every helper subcommand is called from somewhere, no leftover raw pattern remains
+|- tests/lib/version-contract.sh       # contract checker: a shipped change has a version above origin/main, nothing waits under Unreleased
 |- docs/CHANGELOG-archive-6x.md        # archived 1.x-6.x history
 |- AGENTS.md, README.md, CHANGELOG.md, LICENSE
 ```
@@ -68,7 +69,7 @@ Personal preference (locale only) lives OUTSIDE the repo at `${CLAUDE_CONFIG_DIR
 
 - "Install this" → run the ritual above.
 - "Help me use it" → read `skills/doer/SKILL.md` (dispatcher; it points at the per-stage files).
-- "Add a feature to the plugin" → read `CHANGELOG.md` for the latest version, propose a new SemVer bump with a descriptive slug. There is no migration machinery: if a change breaks the `metadata.json` schema, bump MAJOR (in-flight tickets refuse to resume across MAJORs and say so).
+- "Add a feature to the plugin" → read `CHANGELOG.md` for the latest version, propose a new SemVer bump with a descriptive slug, and raise it in the same commit, in the files listed in `README.md` (Working on the plugin). There is no migration machinery: if a change breaks the `metadata.json` schema, bump MAJOR (in-flight tickets refuse to resume across MAJORs and say so).
 
 ## License
 

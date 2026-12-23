@@ -2,10 +2,11 @@
 
 All notable changes to the Doer Work Kit. Follows SemVer. History for 1.x through 6.9.0 is archived at [`docs/CHANGELOG-archive-6x.md`](./docs/CHANGELOG-archive-6x.md).
 
-## Unreleased
+## 7.40.0
 
 ### Added
 
+- **A change to the plugin can no longer be merged without a version (DOER-29).** Installed plugins update by version, and DOER-28 was merged under "Unreleased" with the old one, so nobody got it. `tests/skills.sh` now fails when `skills`, `lib`, `hooks` or `commands` change and the version is not above the one on `origin/main`, when the files that carry the version disagree, or when text waits under "Unreleased". The failure names the next version and the files. A change only of tests or docs needs no version.
 - Native plan mode for a ticket that runs alone (DOER-28). The run rule `plan_mode: native` now works with `--no-pr` and `unattended: true` in `/wk:doer` (Stage 2) and `/wk:bugfix` (Stage 4): the session calls `EnterPlanMode`, plans itself without an Opus agent, and asks nothing. `stage-checks.sh plan-model` checks that Opus wrote the plan and keeps the approved text in `plan.md`, so a resumed session does not plan again. In auto mode `Bash` may read inside plan mode. The cost record says how the plan was made (`plan.how`, `native` or `agent`) with its tokens and USD. Without the run rule the flow is as before.
 
 ## 7.39.1

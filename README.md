@@ -117,6 +117,25 @@ Doer can learn from its own runs: every night `lib/helpers/dream.py` reads the d
 
 Before you enable it, check that the managed policy hooks and commands that apply to your personal profile cannot read the work profile: `--safe-mode` keeps them and the script cannot check. A failed night is recovered by running `dream.py --date YYYY-MM-DD` again before the next scheduled run; after that it can no longer be recovered. `dream.py --dry-run` shows what would be read and writes nothing. `dream.py --intake-out FILE` writes each proposal as a finding for `drvr intake` instead of a branch (add `--branch` for both; with `--dry-run` it prints the findings and writes nothing).
 
+## Working on the plugin
+
+Installed plugins update by version, so a change merged without a new one
+reaches nobody. Every change in `skills`, `lib`, `hooks` or `commands` raises
+the version above the one on `origin/main`, in the same commit: a minor for
+something new, a patch for a fix, a major when the `metadata.json` schema
+breaks. Write it in `.claude-plugin/plugin.json`, `skills/doer/SKILL.md`,
+`skills/bugfix/SKILL.md`, the last line of this README and a new heading in
+`CHANGELOG.md`; never leave text under "Unreleased". The `version` of the other
+skills is their own, a release does not touch it. A change only of tests or
+docs needs no version and no changelog entry.
+
+Run `git fetch origin`, then the tests. They fail when a version is missing and
+say which one comes next:
+
+```bash
+bash tests/helpers.sh && bash tests/hooks.sh && bash tests/skills.sh
+```
+
 ## Learn more
 
 - [Commands in detail](docs/commands.md): setup, the 5 stages of `doer`, the 7
@@ -129,4 +148,4 @@ Before you enable it, check that the managed policy hooks and commands that appl
 
 ---
 
-<p align="center"><sub>Plugin version 7.39.1. MIT licensed.</sub></p>
+<p align="center"><sub>Plugin version 7.40.0. MIT licensed.</sub></p>

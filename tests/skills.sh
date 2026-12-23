@@ -23,6 +23,7 @@ unset MI_SESSION_DATA
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 CHECKER="${REPO_ROOT}/tests/lib/skill-contract.sh"
 HELPER_CHECKER="${REPO_ROOT}/tests/lib/helper-contract.sh"
+VERSION_CHECKER="${REPO_ROOT}/tests/lib/version-contract.sh"
 AC_REL="skills/doer/stages/01-ac.md"
 STATE_REL="lib/state.md"
 
@@ -497,7 +498,6 @@ DOER_SKILL_MD="$REPO_ROOT/skills/doer/SKILL.md"
 WRAPUP_MD="$REPO_ROOT/skills/doer/stages/05-wrapup.md"
 DOER_FRONT="$(awk 'NR==1&&/^---$/{f=1;next} f&&/^---$/{exit} f' "$DOER_SKILL_MD")"
 DOER_DISPATCH="$(md_section "$DOER_SKILL_MD" '## Entry-point dispatch')"
-np_has "doer frontmatter is version 7.39.1" "$DOER_FRONT" 'version: 7.39.1'
 np_has "doer description mentions --no-pr" "$DOER_FRONT" '--no-pr'
 np_has "doer dispatch shows <ID> [--no-pr]" "$DOER_DISPATCH" '<ID> [--no-pr]'
 np_has "doer dispatch mentions --no-pr" "$DOER_DISPATCH" '--no-pr'
@@ -533,7 +533,6 @@ np_closing_line "wrapup has a no-PR closing line without PR wording" "$WRAPUP_TE
 
 BUGFIX_FRONT="$(awk 'NR==1&&/^---$/{f=1;next} f&&/^---$/{exit} f' "$BUGFIX_MD")"
 BUGFIX_TEXT="$(cat "$BUGFIX_MD")"
-np_has "bugfix frontmatter is version 7.39.1" "$BUGFIX_FRONT" 'version: 7.39.1'
 np_has "bugfix description mentions --no-pr" "$BUGFIX_FRONT" '--no-pr'
 np_has "bugfix Stage 0 mentions --no-pr" "$BUGFIX_STAGE0" '--no-pr'
 np_has "bugfix Stage 0 records no_pr" "$BUGFIX_STAGE0" 'no_pr'
@@ -549,10 +548,7 @@ np_has "bugfix Stage 6 step 10 precondition accepts \"skipped\"" "$BUGFIX_STAGE6
 np_closing_line "bugfix Stage 6 has a no-PR closing line without PR wording" "$BUGFIX_STAGE6"
 np_lacks "bugfix never says open the PR" "$BUGFIX_TEXT" 'open the PR'
 
-PLUGIN_JSON_VERSION="$(jq -r '.version' "$REPO_ROOT/.claude-plugin/plugin.json")"
-if [ "$PLUGIN_JSON_VERSION" = "7.39.1" ]; then pass "no-pr prose: plugin.json version is 7.39.1"; else fail "no-pr prose: plugin.json version is 7.39.1"; fi
 np_has "README mentions --no-pr" "$(cat "$REPO_ROOT/README.md")" '--no-pr'
-np_has "README states Plugin version 7.39.1" "$(cat "$REPO_ROOT/README.md")" 'Plugin version 7.39.1'
 np_has "Stage 4 runs the cleanup on every tester path" "$(cat "$REPO_ROOT/skills/doer/stages/04-verify.md")" 'Cleanup (step 5) runs on every path, tester failure included'
 np_has "Stage 3 shadow step runs the cleanup on every path" "$(cat "$REPO_ROOT/skills/doer/stages/03-build.md")" '`wk:protologs cleanup` on every path, tester failure included'
 CHANGELOG_718="$(awk '/^## 7\.18\.0/{g=1;next} g&&/^## /{exit} g' "$REPO_ROOT/CHANGELOG.md")"
@@ -782,6 +778,75 @@ dl_has "Stage 6 hands replay the captures folder" "$BUGFIX_STAGE6" '`<artifacts_
 dl_has "replay prefers the handed folder, else the new default" "$(md_section "$REPO_ROOT/skills/replay/SKILL.md" '### Step 2 - Locate')" 'the folder `/wk:bugfix` hands over, else `~/Downloads/doer/<KEY>/charles/`'
 CHANGELOG_730="$(awk '/^## 7\.30\.0/{g=1;next} g&&/^## /{exit} g' "$REPO_ROOT/CHANGELOG.md")"
 dl_has "CHANGELOG has a 7.30.0 entry naming the new folder" "$CHANGELOG_730" 'Downloads/doer'
+
+# --- DOER-29: version-contract.sh on the real repo and on invented ones. ---
+VERSION_OUT="$(bash "$VERSION_CHECKER" "$REPO_ROOT" 2>&1)"
+if [ $? -eq 0 ]; then
+  pass "version-contract.sh passes against the real repo"
+else
+  fail "version-contract.sh passes against the real repo"
+  printf '%s\n' "$VERSION_OUT"
+fi
+
+vc_release() { # vc_release <version>: writes it in every file that carries it, in the current directory
+  printf '{\n  "version": "%s"\n}\n' "$1" > .claude-plugin/plugin.json
+  printf -- '---\nversion: %s\n---\n' "$1" | tee skills/doer/SKILL.md > skills/bugfix/SKILL.md
+  printf 'Plugin version %s. MIT licensed.\n' "$1" > README.md
+  printf '# Changelog\n\n## %s\n\n- Entry.\n' "$1" > CHANGELOG.md
+}
+vc_commit() { git add -A && git commit -q --no-verify -m "$1"; }
+
+# vc_case <desc> <expected exit> <expected output fragment> <commands>: runs the commands on a
+# branch of a fresh repo whose origin/main is at version 1.2.3, then the checker.
+vc_case() {
+  local desc="$1" expected="$2" fragment="$3" commands="$4" tmp out code
+  tmp="$(mktemp -d)"
+  out="$(
+    cd "$tmp" && git init -q -b main . && git config user.email t@example.test && git config user.name t \
+      && mkdir -p .claude-plugin skills/doer skills/bugfix lib hooks tests docs && vc_release 1.2.3 \
+      && echo base > lib/tool.sh && vc_commit base \
+      && git update-ref refs/remotes/origin/main HEAD && git checkout -q -b work \
+      && eval "$commands" && bash "$VERSION_CHECKER" "$tmp" 2>&1
+  )"
+  code=$?
+  if [ "$code" -eq "$expected" ] && printf '%s\n' "$out" | grep -qF -- "$fragment"; then
+    pass "version-contract: $desc"
+  else
+    fail "version-contract: $desc"
+    printf '%s\n' "exit $code" "$out"
+  fi
+  rm -rf "$tmp"
+}
+
+VC_TODO='the next version is 1.3.0 (or 1.2.4 if it only fixes something), write it in: .claude-plugin/plugin.json skills/doer/SKILL.md skills/bugfix/SKILL.md README.md CHANGELOG.md'
+vc_case "a tree equal to origin/main passes" 0 "0 failed" ':'
+for shipped_dir in skills lib hooks commands; do
+  vc_case "a change in $shipped_dir with the version of main fails and says what to do" 1 "of origin/main: $VC_TODO" \
+    "mkdir -p $shipped_dir && echo new > $shipped_dir/new.md && vc_commit change"
+done
+vc_case "an uncommitted change counts" 1 "changed: lib/tool.sh" 'echo edit > lib/tool.sh'
+vc_case "a change with a higher version in every file passes" 0 "0 failed" \
+  'echo edit > lib/tool.sh && vc_release 1.10.0 && vc_commit change'
+vc_case "a new version missing in one file fails and names it" 1 "FAIL  README.md does not have version 1.3.0" \
+  'vc_release 1.3.0 && echo "Plugin version 1.2.3. MIT licensed." > README.md && vc_commit change'
+vc_case "a change only of tests and docs needs no version" 0 "0 failed" \
+  'echo new > tests/new.sh && echo new > docs/new.md && vc_commit change'
+vc_case "text under Unreleased fails and says what to do" 1 "text under Unreleased: $VC_TODO" \
+  'printf "\n## Unreleased\n\n- Waiting.\n" >> CHANGELOG.md && vc_commit change'
+VC_MAIN_MOVES='git checkout -q main && echo main > lib/other.sh && vc_release 1.3.0 && vc_commit main && git update-ref refs/remotes/origin/main HEAD && git checkout -q work'
+vc_case "a branch behind main answers only for its own changes" 0 "0 failed" \
+  "$VC_MAIN_MOVES && echo new > docs/new.md && vc_commit change"
+vc_case "a version main already took fails with the one after it" 1 "the next version is 1.4.0" \
+  "$VC_MAIN_MOVES && echo edit > lib/tool.sh && vc_release 1.3.0 && vc_commit change"
+vc_case "without origin/main it fails and says how to fetch it" 1 "git fetch origin main:refs/remotes/origin/main" \
+  'git update-ref -d refs/remotes/origin/main'
+vc_case "text under Unreleased with the version already raised names that version" 1 \
+  "text under Unreleased: the next version is 1.3.0, write it in" \
+  'echo edit > lib/tool.sh && vc_release 1.3.0 && printf "\n## Unreleased\n\n- Waiting.\n" >> CHANGELOG.md && vc_commit change'
+vc_case "an empty Unreleased heading passes" 0 "0 failed" \
+  'printf "\n## Unreleased\n" >> CHANGELOG.md && vc_commit change'
+vc_case "a compiled Python file needs no version" 0 "0 failed" \
+  'echo x > lib/tool.pyc && git add -f lib/tool.pyc && vc_commit change'
 
 echo
 echo "Results: $PASS passed, $FAIL failed"
