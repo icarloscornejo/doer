@@ -26,7 +26,7 @@
   "capabilities": {
     "subagent": {"how": "Start it with the Agent tool; pass the model value in its model field. Its return is the last message of the subagent."},
     "ask": {"how": "Ask with the AskUserQuestion tool. It ends the turn, adds an \"Other\" option by itself and takes at most 4 options."},
-    "plan": {"how": "Enter with EnterPlanMode and leave with ExitPlanMode, whose approval is the gate. In plan mode use only read tools; a shell command prompts there on every call, except in a session in auto mode, where one that only reads is allowed."},
+    "plan": {"how": "Enter with EnterPlanMode and leave with ExitPlanMode, whose approval is the gate. In plan mode use only read tools; In a session that was in auto mode before entering, a shell command is allowed too, only to read: no redirection to a file, no install, no git write. In every other permission mode never run a shell command there: it prompts on every call."},
     "models": {"how": "The planning model writes the plan and the executing model builds it; the session model \"opusplan\" switches between them by itself."},
     "guards": {"how": "Claude Code loads hooks/hooks.json and runs the guard scripts before each git commit and git revert."},
     "files": {"how": "The skill loader replaces CLAUDE_PLUGIN_ROOT in the text of a skill with the folder of Doer."},

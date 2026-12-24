@@ -204,6 +204,10 @@ engine_mutation_fails "engine names: a tool in a script fails" lib/helpers/lesso
 engine_mutation_fails "engine names: a model in a script fails" lib/helpers/stage-checks.sh 'planner=opus'
 engine_mutation_fails "engine names: an engine variable in a hook fails" hooks/git-commit-no-verify-guard.sh '# CLAUDE_CONFIG_DIR'
 engine_mutation_fails "engine names: the config folder of one engine fails" lib/helpers/lessons.sh 'dir="$HOME/.claude/wk"'
+engine_mutation_fails "engine names: a tool in a stage fails" skills/doer/stages/01-ac.md 'Ask via `AskUserQuestion`.'
+engine_mutation_fails "engine names: a second root variable in a SKILL.md fails" skills/jira/SKILL.md '"${CLAUDE_PLUGIN_ROOT}/lib/helpers/jira.sh" config'
+engine_mutation_fails "engine names: a second root line in a SKILL.md fails" skills/jira/SKILL.md 'Doer root: ${CLAUDE_PLUGIN_ROOT}'
+engine_mutation_fails "engine names: a cap: word that is not in the contract fails" skills/doer/stages/01-ac.md 'Confirm via `cap:teleport`.'
 
 # --- 1c. Stage 3 weakened-tests contract: plain greps on the final text of
 # 03-build.md (who may justify a removed test line, and when pre-review must
@@ -386,9 +390,9 @@ bp_has "protologs says how to see Swift Logger lines" "$SD_PROTOLOGS_TEXT" 'log 
 bp_lacks_re "protologs rule 3 no longer forbids the Rust and Swift calls" "$SD_PROTOLOGS_TEXT" 'only permitted change is println/print/console\.log lines'
 bp_has "CHANGELOG has a 7.25.0 heading" "$(cat "$REPO_ROOT/CHANGELOG.md")" '## 7.25.0'
 
-# DOER-10: only the two PR-description writers run on Haiku (read budget 0, no code written or judged);
+# DOER-10: only the two PR-description writers run on the light model (read budget 0, no code written or judged);
 # the clause keeps a prompt that could pass the long-prompt threshold on the session model.
-HAIKU_MODEL='Agent with `model: "haiku"` on every dispatch of this writer, rewrite rounds included'
+HAIKU_MODEL='`cap:subagent` with `model: "light"` on every dispatch of this writer, rewrite rounds included'
 HAIKU_CLAUSE='omit `model`'
 HAIKU_LIMIT='100 KB'
 WRAPUP_STEP6="$(md_section "$REPO_ROOT/skills/doer/stages/05-pr.md" '## PR description')"
@@ -401,14 +405,19 @@ for haiku_section in "WRAPUP_STEP6:05-wrapup.md Step 6 PR writer" "BUGFIX_STAGE6
   done
 done
 HAIKU_FILES="$(cd "$REPO_ROOT" && grep -rlF 'model: "' skills lib 2>/dev/null | sort | tr '\n' ' ')"
-if [ "$HAIKU_FILES" = "skills/bugfix/stages/4-verdict.md skills/bugfix/stages/6-deliver.md skills/doer/stages/02-plan.md skills/doer/stages/05-pr.md " ]; then
-  pass "model prose: only the planners and the PR writers name an Agent model"
+if [ "$HAIKU_FILES" = "skills/bugfix/SKILL.md skills/bugfix/stages/4-verdict.md skills/bugfix/stages/6-deliver.md skills/doer/SKILL.md skills/doer/stages/02-plan.md skills/doer/stages/05-pr.md " ]; then
+  pass "model prose: only the planners and the PR writers name a subagent model"
 else
-  fail "model prose: only the planners and the PR writers name an Agent model (found: $HAIKU_FILES)"
+  fail "model prose: only the planners and the PR writers name a subagent model (found: $HAIKU_FILES)"
 fi
 for plan_doc in skills/doer/stages/02-plan.md skills/bugfix/stages/4-verdict.md; do
-  if grep -qF 'model: "opus"' "$REPO_ROOT/$plan_doc"; then pass "plan author: $plan_doc dispatches an Opus agent"; else fail "plan author: $plan_doc dispatches an Opus agent"; fi
+  if grep -qF 'model: "plan"' "$REPO_ROOT/$plan_doc"; then pass "plan author: $plan_doc dispatches the planning model"; else fail "plan author: $plan_doc dispatches the planning model"; fi
 done
+if [ "$(jq -r '.models.plan + " " + .models.light' "$REPO_ROOT/lib/engines/claude.json")" = "opus haiku" ]; then
+  pass "plan author: Claude Code still plans on opus and writes PR text on haiku"
+else
+  fail "plan author: Claude Code still plans on opus and writes PR text on haiku"
+fi
 if sed '/^Branch on `verdict`/,$d' "$REPO_ROOT/skills/bugfix/stages/5-execute.md" | grep -qF 'stage-checks.sh" plan-model'; then
   pass "plan author: bugfix Stage 5 calls plan-model before branching"
 else
@@ -464,7 +473,7 @@ else
 fi
 rm -rf "$CONTRACT_COPY"
 
-GATE_CHAIN=' && "${CLAUDE_PLUGIN_ROOT}/lib/helpers/git-ops.sh" squash <base> T-1 doer'
+GATE_CHAIN=' && "${DOER_ROOT}/lib/helpers/git-ops.sh" squash <base> T-1 doer'
 contract_mutation_fails "contract: the gate chained with the squash in the 05-wrapup fence is rejected" \
   'squash-gate contract: skills/doer/stages/05-wrapup.md' \
   skills/doer/stages/05-wrapup.md 'squash-gate <base>' "squash-gate <base>$GATE_CHAIN"
@@ -551,7 +560,7 @@ np_has "wrapup step 6 No-PR paragraph prints the skip message" "$WRAPUP_NOPR_PAR
 np_has "wrapup step 6 No-PR paragraph records via metadata.sh write" "$WRAPUP_NOPR_PARA" 'metadata.sh write'
 np_has "wrapup step 6 No-PR paragraph stores \"skipped\"" "$WRAPUP_NOPR_PARA" '"skipped"'
 np_has "wrapup step 6 keeps pr-templates" "$WRAPUP_STEP6" 'git-checks.sh" pr-templates'
-np_has "wrapup step 6 keeps the writer Agent dispatch" "$WRAPUP_STEP6" 'Dispatch a PR-description writer Agent'
+np_has "wrapup step 6 keeps the writer Agent dispatch" "$WRAPUP_STEP6" 'Dispatch a PR-description writer `cap:subagent`'
 np_has "wrapup step 6 keeps the approval question" "$WRAPUP_STEP6" 'keep it as is, or want changes?'
 np_has "wrapup step 8 precondition accepts \"skipped\"" "$(md_section "$WRAPUP_MD" '## 8.')" 'Precondition: step 6 has the dev'"'"'s explicit approval of the PR description (or `"skipped"`)'
 np_has "wrapup keeps the default closing line" "$WRAPUP_TEXT" 'Run your pre-commit checks, use the commit message and PR description above, then push and open the PR manually (or keep everything as is).'
@@ -775,16 +784,18 @@ rm -rf "$DL_TMP"
 # --- DOER-28: native plan mode in a ticket that runs alone ---
 for plan_doc in skills/doer/stages/02-plan.md skills/bugfix/stages/4-verdict.md; do
   plan_text="$(cat "$REPO_ROOT/$plan_doc")"
-  for fixed in 'plan_mode: native' 'plan-model' 'EnterPlanMode' 'ExitPlanMode' 'no Opus agent' 'ask nothing'; do
+  for fixed in 'plan_mode: native' 'plan-model' 'cap:plan-enter' 'cap:plan-exit' 'no subagent' 'ask nothing'; do
     hs_prose "$plan_doc: native run rule says '$fixed'" "$plan_text" "$fixed"
   done
 done
 for plan_doc in skills/doer/stages/02-plan.md skills/bugfix/stages/4-verdict.md skills/bugfix/analyze.md; do
   plan_text="$(cat "$REPO_ROOT/$plan_doc")"
-  hs_prose "$plan_doc: Bash in auto mode only reads" "$plan_text" 'only for commands that read'
-  hs_prose "$plan_doc: Bash stays banned in other modes" "$plan_text" 'never `Bash`'
+  hs_prose "$plan_doc: points at what plan mode allows" "$plan_text" '`cap:plan-enter`'
 done
-MI_PLAN_LINE="$(grep -F 'EnterPlanMode' "$REPO_ROOT/lib/narration.md")"
+PLAN_HOW="$(jq -r '.capabilities.plan.how' "$REPO_ROOT/lib/engines/claude.json")"
+hs_prose "claude.json: Bash in auto mode only reads" "$PLAN_HOW" 'only to read: no redirection to a file, no install, no git write'
+hs_prose "claude.json: Bash stays banned in other modes" "$PLAN_HOW" 'In every other permission mode never run a shell command'
+MI_PLAN_LINE="$(grep -F 'cap:plan-enter' "$REPO_ROOT/lib/narration.md")"
 hs_prose "narration.md: the unpublished plan question needs the native rule" "$MI_PLAN_LINE" 'plan_mode: native'
 hs_prose "narration.md: the unpublished plan question needs unattended" "$MI_PLAN_LINE" 'unattended: true'
 hs_prose "state.md documents cost.plan" "$STATE_TEXT" 'cost.plan'

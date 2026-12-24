@@ -1,22 +1,22 @@
 # Stage 2. Plan
 
-**Goal:** a structured implementation plan persisted into `metadata.plan`, approved before any code exists (by the dev, or whoever approves the session, in plan mode, or by a crosscheck of a plan file). The session in plan mode or an Opus agent writes it, no loop. No commit (only `.doer/` writes).
+**Goal:** a structured implementation plan persisted into `metadata.plan`, approved before any code exists (by the dev, or whoever approves the session, in plan mode, or by a crosscheck of a plan file). The session in plan mode or a planning-model subagent writes it, no loop. No commit (only `.doer/` writes).
 
 ## Step 1. Write and approve the plan
 
-Read `"${CLAUDE_PLUGIN_ROOT}/lib/helpers/stage-checks.sh" options "<TICKET-ID>"`.
+Read `"${DOER_ROOT}/lib/helpers/stage-checks.sh" options "<TICKET-ID>"`.
 
-**`plan_mode: file`.** Never enter plan mode, and do not write the plan yourself: call Agent (`general-purpose`, `model: "opus"`, or the `plan_model` of the options when it names another one) with the ticket, `metadata.ac`, `metadata.intake` and the lesson paths. The agent does items 1-5 below itself (code, SDK sources and contracts included), changes no code, and writes the whole plan to `.doer/tickets/<TICKET-ID>/plan.md` with the Write tool, ending it with one fenced JSON block in the `metadata.plan` shape of Step 2. Every correction, crosscheck findings included, goes to an Opus agent that changes `plan.md` with Write or Edit; you never edit it. Then run the `plan-mode-crosscheck:crosscheck` skill on that file. Approve with 0 CRITICAL or HIGH findings, folding MEDIUMs in without another round; at most 3 rounds, then stop and report. Run rules that say otherwise about rounds win. Without that skill installed, show the plan in chat and ask. Then Step 2.
+**`plan_mode: file`.** Never enter plan mode, and do not write the plan yourself: call `cap:subagent` (`general-purpose`, `model: "plan"`, or the `plan_model` of the options when it names another one) with the ticket, `metadata.ac`, `metadata.intake` and the lesson paths. The agent does items 1-5 below itself (code, SDK sources and contracts included), changes no code, and writes the whole plan to `.doer/tickets/<TICKET-ID>/plan.md` with the Write tool, ending it with one fenced JSON block in the `metadata.plan` shape of Step 2. Every correction, crosscheck findings included, goes to a planning-model subagent that changes `plan.md` with Write or Edit; you never edit it. Then run the `plan-mode-crosscheck:crosscheck` skill on that file. Approve with 0 CRITICAL or HIGH findings, folding MEDIUMs in without another round; at most 3 rounds, then stop and report. Run rules that say otherwise about rounds win. Without that skill installed, show the plan in chat and ask. Then Step 2.
 
-**`plan_mode: native`.** Call `EnterPlanMode` (with the run-rule line below, only after its point 1). Inside it, use only read-only tools (`Read`/`Grep`/`Glob`). In a session in auto mode (the permission mode it had before `EnterPlanMode`) `Bash` is allowed too, only for commands that read: no redirection to a file, no install, no git write. In every other permission mode never `Bash`: plan mode does not inherit the session's own permission mode, so a `Bash` call in here prompts for approval on every invocation and turns the stage into a click-through instead of a one-shot.
+**`plan_mode: native`.** Call `cap:plan-enter` (with the run-rule line below, only after its point 1). Inside it, only read, as `cap:plan-enter` says.
 
 **`plan_mode: native` as a line of the run rules** (`--no-pr` and `unattended: true` included):
 
-1. First run `"${CLAUDE_PLUGIN_ROOT}/lib/helpers/stage-checks.sh" plan-model "<TICKET-ID>"`. Exit 0: a plan is already approved and in `plan.md`; do not plan again, go to Step 2. This shortcut is only for a resume: when the approved plan is known to be wrong (a failed Step 3 check, a disproved root cause) go straight to point 5. Exit 1: plan now, or do what its line says. Exit 2: stop and report.
-2. `EnterPlanMode` and do items 1-5 below yourself, no Opus agent. End the plan file with one fenced JSON block in the `metadata.plan` shape of Step 2. Then `ExitPlanMode`.
-3. After the approval run the same command again: it checks that Opus wrote the plan and writes the approved text to `plan.md`. Never write or edit `plan.md` yourself. On exit 1 do what its line says; a second exit 1 after an approval is a blocker, reported with that line.
-4. With `unattended: true` ask nothing. A doubt that blocks goes to the conductor the way the run rules say, and sending it is the only thing you may run in plan mode that does not read; with no such rule, stop with the question. A hook that refuses `ExitPlanMode` and says to ask the user is not a question either: do the audit it offers and call `ExitPlanMode` again.
-5. Every correction, Step 3 mismatches included, goes back through `EnterPlanMode` and a new approval.
+1. First run `"${DOER_ROOT}/lib/helpers/stage-checks.sh" plan-model "<TICKET-ID>"`. Exit 0: a plan is already approved and in `plan.md`; do not plan again, go to Step 2. This shortcut is only for a resume: when the approved plan is known to be wrong (a failed Step 3 check, a disproved root cause) go straight to point 5. Exit 1: plan now, or do what its line says. Exit 2: stop and report.
+2. `cap:plan-enter` and do items 1-5 below yourself, no subagent. End the plan file with one fenced JSON block in the `metadata.plan` shape of Step 2. Then `cap:plan-exit`.
+3. After the approval run the same command again: it checks that the planning model wrote the plan and writes the approved text to `plan.md`. Never write or edit `plan.md` yourself. On exit 1 do what its line says; a second exit 1 after an approval is a blocker, reported with that line.
+4. With `unattended: true` ask nothing. A doubt that blocks goes to the conductor the way the run rules say, and sending it is the only thing you may run in plan mode that does not read; with no such rule, stop with the question. A hook that refuses `cap:plan-exit` and says to ask the user is not a question either: do the audit it offers and call `cap:plan-exit` again.
+5. Every correction, Step 3 mismatches included, goes back through `cap:plan-enter` and a new approval.
 
 1. Re-read `metadata.ac` and `metadata.intake`; read the lesson files listed in `ac.applicable_lessons` in full.
 2. Explore the codebase relevant to the ticket (read budget: ~10 source files; grep freely via the `Grep` tool).
@@ -24,7 +24,7 @@ Read `"${CLAUDE_PLUGIN_ROOT}/lib/helpers/stage-checks.sh" options "<TICKET-ID>"`
 4. When the ticket contains a wire-format contract (JSON schema, WebSocket payload), derive field names from the contract, never from AC prose.
 5. Write the plan to the plan file, covering: files to change (every path the ticket will touch, test files included: Stage 3 stops the run on a changed file that is not in `plan.files`), ordered steps, tests per AC, risks, and assumptions.
 
-Call `ExitPlanMode`. The dev's approval of the plan file is the stage's quality gate; there is no separate reviewer.
+Call `cap:plan-exit`. The dev's approval of the plan file is the stage's quality gate; there is no separate reviewer.
 
 ## Step 2. Structure the plan
 
@@ -43,14 +43,14 @@ In file mode, and with the native run rule, copy the JSON block of `plan.md` ver
 ## Step 3. Deterministic checks
 
 ```bash
-printf '%s' '<plan-object-from-Step-2>' | "${CLAUDE_PLUGIN_ROOT}/lib/helpers/stage-checks.sh" plan "<TICKET-ID>"
+printf '%s' '<plan-object-from-Step-2>' | "${DOER_ROOT}/lib/helpers/stage-checks.sh" plan "<TICKET-ID>"
 ```
 
-Files (every `change: "edit" | "delete"` path exists, every `change: "new"` path does not), coverage (every `AC-N` in `metadata.ac.in_scope` appears in at least one `tests[].covers`), and assumptions (every non-null `check` run from the repo root, 10s timeout each, recorded `pass | fail | skipped`) all in one call, against the plan object exactly as it will be persisted in Step 4. The same call then checks who wrote the plan (`plan_model`, read from the session transcripts, never from what you say): a plan of another model exits 1 and a transcript it cannot read exits 2 (stop and report), each with one line on stderr that says what to do. In file mode a mismatch is fixed in `plan.md` by an Opus agent, then copied again. Exit 0: advance. Exit 1: fix trivial file/coverage mismatches in place (with the native run rule, through plan mode) and re-run; a `fail` on a high-risk assumption goes back to the dev before proceeding, re-open plan mode only if it invalidates the approach; low/medium failures are narrated and recorded as-is. Then run the gate-check of `SKILL.md` ("Hard stops") for the gate `plan` (one `transition` call, `--failed plan` when the check exited 1); exit 1 ends the turn. The plan is not persisted yet at this point, so a stop here records no plan and the next run starts Stage 2 again. With the native run rule the approved plan is still in `plan.md` and that run does not plan again.
+Files (every `change: "edit" | "delete"` path exists, every `change: "new"` path does not), coverage (every `AC-N` in `metadata.ac.in_scope` appears in at least one `tests[].covers`), and assumptions (every non-null `check` run from the repo root, 10s timeout each, recorded `pass | fail | skipped`) all in one call, against the plan object exactly as it will be persisted in Step 4. The same call then checks who wrote the plan (`plan_model`, read from the session transcripts, never from what you say): a plan of another model exits 1 and a transcript it cannot read exits 2 (stop and report), each with one line on stderr that says what to do. In file mode a mismatch is fixed in `plan.md` by a planning-model subagent, then copied again. Exit 0: advance. Exit 1: fix trivial file/coverage mismatches in place (with the native run rule, through plan mode) and re-run; a `fail` on a high-risk assumption goes back to the dev before proceeding, re-open plan mode only if it invalidates the approach; low/medium failures are narrated and recorded as-is. Then run the gate-check of `SKILL.md` ("Hard stops") for the gate `plan` (one `transition` call, `--failed plan` when the check exited 1); exit 1 ends the turn. The plan is not persisted yet at this point, so a stop here records no plan and the next run starts Stage 2 again. With the native run rule the approved plan is still in `plan.md` and that run does not plan again.
 
 ## Step 4. Finalize
 
-Build ONE jq filter that in a single pass sets `metadata.plan` (Step 2) and `stages.2` complete (with `completed_at`); call `"${CLAUDE_PLUGIN_ROOT}/lib/helpers/metadata.sh" write "<TICKET-ID>" '<filter>' --require 2:complete` exactly once (never `Write`/`Edit` `metadata.json` directly). `--require` validates the required fields per `lib/state.md` against the transformed document before swapping; on failure, back-fill and write again as a NEW transition. Narrate *"Stage 2 complete: N files, M tests planned. Continuing to Stage 3..."* and auto-proceed: read `03-build.md` and ONLY that file.
+Build ONE jq filter that in a single pass sets `metadata.plan` (Step 2) and `stages.2` complete (with `completed_at`); call `"${DOER_ROOT}/lib/helpers/metadata.sh" write "<TICKET-ID>" '<filter>' --require 2:complete` exactly once (never `Write`/`Edit` `metadata.json` directly). `--require` validates the required fields per `lib/state.md` against the transformed document before swapping; on failure, back-fill and write again as a NEW transition. Narrate *"Stage 2 complete: N files, M tests planned. Continuing to Stage 3..."* and auto-proceed: read `03-build.md` and ONLY that file.
 
 ## Mechanical steps through scripts
 

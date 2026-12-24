@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# bash-edit-guard: tool (it writes its own run workspaces and results)
 """Regression set of past tickets (docs/regression.md).
 
   freeze NAME CLONE COMMIT... | run (--case ID | --all) --agent-cmd CMD | report RUN_A RUN_B"""

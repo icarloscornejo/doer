@@ -46,9 +46,9 @@ fi
 if [ -z "${WK_LESSONS_DIR:-}" ] && [ ! -d "$LESSONS_DIR" ]; then
   mkdir -p "$LESSONS_DIR"
   # Each version installs in its own sibling folder, so all of them are read.
-  # CLAUDE_PLUGIN_ROOT is not exported to Bash calls, so the script's own place stands in.
+  # The engine's root variable is not exported to Bash calls, so the script's own place stands in.
   # Versions copy oldest first (the newest wins a slug); a checkout has no version siblings.
-  root="${CLAUDE_PLUGIN_ROOT:-$(cd "$(dirname "$0")/../.." && pwd)}"
+  root="${ENGINE_ROOT:-$(cd "$(dirname "$0")/../.." && pwd)}"
   version_roots="$root"
   case "$(basename "$root")" in
     [0-9]*.[0-9]*) version_roots="$(printf '%s\n' "$(dirname "$root")"/[0-9]*.[0-9]* | sort -V)" ;;

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # wk plugin: per-repo entry-points store (topic -> investigation entry files).
-# Spec: ${CLAUDE_PLUGIN_ROOT}/lib/state.md ("./.doer/entry-points.json").
+# Spec: ${DOER_ROOT}/lib/state.md ("./.doer/entry-points.json").
 #
 # Storage: ./.doer/entry-points.json, relative to cwd (repo root). Per-repo,
 # NOT the cross-project lessons pool: entries are file paths in this exact

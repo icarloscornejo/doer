@@ -18,6 +18,10 @@ allowed-tools: [Read, Edit, Grep, Glob, Bash, AskUserQuestion, Agent]
 
 # protologs
 
+Doer root: ${CLAUDE_PLUGIN_ROOT}
+
+Here and in every file this skill points at, `${DOER_ROOT}` is that path: write it out in each command and subagent prompt (no shell has the variable). If the line above still shows a variable, the path is two levels above this skill's folder. First command, before the locale: `"${DOER_ROOT}/lib/helpers/engine.py" guide`. It says what `cap:` words and model names mean here; on exit 1 or 2 stop and say why. A `cap:` word with no `guide` output in sight (after compaction) means run it again.
+
 Injects / cleans runtime logs on the current branch. Works standalone in any
 repo; `/wk:doer` (Stage 4) and `/wk:bugfix` (Stage 6) invoke it for their
 runtime verification, but it has no dependency on their state files.
@@ -44,24 +48,24 @@ Fallback: Android Studio Logcat with filter `PROTOLOG - `.
 
 Activated when the user types `/wk:protologs` with no arguments, or when `/wk:doer` Stage 4 / `/wk:bugfix` Stage 6 invokes this skill in inject mode.
 
-Before Step 1, run `"${CLAUDE_PLUGIN_ROOT}/lib/helpers/session.sh" start protologs`. This activates this plugin's PreToolUse guards for the session (they are inert otherwise, see `lib/workspace-guard.md`). Safe to run even when `/wk:doer`/`/wk:bugfix` already started their own marker for this session; it is idempotent per session pid.
+Before Step 1, run `"${DOER_ROOT}/lib/helpers/session.sh" start protologs`. This activates this plugin's PreToolUse guards for the session (they are inert otherwise, see `lib/workspace-guard.md`). Safe to run even when `/wk:doer`/`/wk:bugfix` already started their own marker for this session; it is idempotent per session pid.
 
 ### Step 1 - Confirm base branch
 
 ```bash
-"${CLAUDE_PLUGIN_ROOT}/lib/helpers/git-checks.sh" base-candidates
+"${DOER_ROOT}/lib/helpers/git-checks.sh" base-candidates
 ```
 
 Prints `{"current": "<branch>", "candidates": [...]}` (upstream tracking branch, then
 develop/main/master, only the ones that actually exist locally, current branch and
-duplicates excluded). Show the found candidates via `AskUserQuestion` with available
+duplicates excluded). Show the found candidates via `cap:ask` with available
 options plus "Other branch / type it yourself". If they choose "Other", ask a second
-free-text `AskUserQuestion`. The chosen branch is used as `<BASE>` for the rest of the flow.
+free-text `cap:ask`. The chosen branch is used as `<BASE>` for the rest of the flow.
 
 ### Step 2 - Compute the diff
 
 ```bash
-"${CLAUDE_PLUGIN_ROOT}/lib/helpers/git-checks.sh" diff-files <BASE>
+"${DOER_ROOT}/lib/helpers/git-checks.sh" diff-files <BASE>
 ```
 
 Union of changed files (staged + unstaged + diff vs base), deduplicated, one per line,
@@ -71,7 +75,7 @@ diff is fatal. Exit 2 means the base is unusable or git failed: stop and report 
 ### Step 2.5 - Confirm entry point (root point)
 
 Per `lib/narration.md`, the answer here is open free text, so this is a
-**plain-chat question**, not `AskUserQuestion`.
+**plain-chat question**, not `cap:ask`.
 
 If `/wk:doer` Stage 4 or `/wk:bugfix` Stage 6 invoked this skill and already
 supplied entry points (bugfix's `entry_points[]`, or the AC/flow context from
@@ -98,7 +102,7 @@ entry point from the diff instead."*
   alone.
 
 Show the file list (`<DIFF_FILES>`, may be empty when entry points carry the
-slice) and any `<ENTRY_POINTS>` to the user and confirm via `AskUserQuestion`:
+slice) and any `<ENTRY_POINTS>` to the user and confirm via `cap:ask`:
 *"I will instrument the vertical slice of these N files vs `<BASE>`[, anchored
 at <ENTRY_POINTS>]. Continue?"*
 
@@ -130,10 +134,10 @@ the index snapshot respectively.
 
 ### Step 4 - Inject logs via agent
 
-MUST invoke a general-purpose agent using the Agent tool. The orchestrator
+MUST invoke a general-purpose subagent with `cap:subagent`. The orchestrator
 does NOT inject logs inline.
 
-Agent prompt (fill in the `<...>` markers):
+Subagent prompt (fill in the `<...>` markers):
 
 ```
 You are the logger-agent. Your ONLY function is to add temporary debug lines
@@ -223,7 +227,7 @@ compile clean and only break later at cleanup time, so catching it here (not
 after the orchestrator's own backstop) is what keeps a round mergeable.
 
 ```bash
-python3 "${CLAUDE_PLUGIN_ROOT}/hooks/protolog-restore.py" check "<file>" <(git show "HEAD:<file>" 2>/dev/null || true)
+python3 "${DOER_ROOT}/hooks/protolog-restore.py" check "<file>" <(git show "HEAD:<file>" 2>/dev/null || true)
 ```
 
 Exit 0: the file is clean, move on. Exit 1 (Check A: a non-PROTOLOG line was
@@ -472,7 +476,7 @@ injection, so the agent's additions cannot be cleanly distinguished from the
 pre-existing ones):
 
 ```bash
-python3 "${CLAUDE_PLUGIN_ROOT}/hooks/protolog-restore.py" check "<file>" <(git show "HEAD:<file>" 2>/dev/null || true)
+python3 "${DOER_ROOT}/hooks/protolog-restore.py" check "<file>" <(git show "HEAD:<file>" 2>/dev/null || true)
 ```
 
 Exit 1 (Check A) means non-PROTOLOG lines were added or removed compared to HEAD (a
@@ -503,7 +507,7 @@ git add -A && git commit --no-verify -m "[TEMP] PROTOLOG debug logs (round <N>).
 
 `<N>` starts at 1 and increments each time inject mode runs again on the same branch
 without an intervening cleanup (the dev asking for more logs after reviewing the first
-batch is the common case: `"${CLAUDE_PLUGIN_ROOT}/lib/helpers/git-checks.sh" temp-rounds PROTOLOG`
+batch is the common case: `"${DOER_ROOT}/lib/helpers/git-checks.sh" temp-rounds PROTOLOG`
 tells you the current count; exit 2 means git failed, so stop and report it instead of reading a missing count as zero). This is what makes cleanup a plain revert instead of a text-matching
 sed pass, and what keeps a fix the dev asks for mid-verification cleanly separated from
 the logs: a `[TEMP]` commit contains ONLY PROTOLOG lines, never a fix. If the dev asks
@@ -517,7 +521,7 @@ After the agent returns:
 
 - Show coverage summary: `total_logs_injected` logs across N files.
 - If `<ENTRY_POINTS>` were given in Step 2.5, echo them back next to each
-  slice's `entry`: *"Entry point you gave: `<ENTRY_POINTS>`. Agent anchored
+  slice's `entry`: *"Entry point you gave: `<ENTRY_POINTS>`. The subagent anchored
   at: `<slice_coverage.entry>`."* A mismatch is not necessarily wrong (the
   agent may have found the exact function inside the file/class you named),
   but flag it if the two look unrelated.
@@ -525,7 +529,7 @@ After the agent returns:
   - `technically impossible`: *"Gaps (uninstrumented hops): [gap]. That part of the
     slice will be blind."*
   - `hop budget`: *"Cut by the hop budget: [hop] at [file:function]. Not blind by
-    necessity, just not covered by default."* For these, ask via `AskUserQuestion`:
+    necessity, just not covered by default."* For these, ask via `cap:ask`:
     *"I cut N hops here due to the hop budget. Want me to instrument any of them
     too?"* If the dev picks one or more, invoke `wk:protologs` again (inject mode)
     with those hops passed as the entry point, same as any `NEED_MORE_DATA` round:
@@ -556,7 +560,7 @@ After the agent returns:
 
 Activated when the user types `/wk:protologs cleanup`, or when the invoking skill reaches its cleanup step.
 
-Before Step 1, run `"${CLAUDE_PLUGIN_ROOT}/lib/helpers/session.sh" start protologs` (same idempotent call as inject; covers the case where cleanup runs in a separate invocation from inject, e.g. a fresh session).
+Before Step 1, run `"${DOER_ROOT}/lib/helpers/session.sh" start protologs` (same idempotent call as inject; covers the case where cleanup runs in a separate invocation from inject, e.g. a fresh session).
 
 The primary path is reverting the `[TEMP]` commits made during inject (Step 4.6). This
 is exact by construction: a `[TEMP]` commit contains only PROTOLOG lines, so reverting
@@ -567,7 +571,7 @@ for sessions where no `[TEMP]` commit exists (interrupted inject, pre-7.1.0 sess
 ### Step 1+2 - Enumerate and revert [TEMP] commits
 
 ```bash
-"${CLAUDE_PLUGIN_ROOT}/lib/helpers/git-ops.sh" revert-temp PROTOLOG
+"${DOER_ROOT}/lib/helpers/git-ops.sh" revert-temp PROTOLOG
 ```
 
 Enumerates every `[TEMP] PROTOLOG` commit and reverts each one, most recent first, always
@@ -621,7 +625,7 @@ history.
 ### Step 2-fallback - Text-match removal (only when no [TEMP] commit applies)
 
 ```bash
-"${CLAUDE_PLUGIN_ROOT}/lib/helpers/git-checks.sh" trace PROTOLOG
+"${DOER_ROOT}/lib/helpers/git-checks.sh" trace PROTOLOG
 ```
 
 Run it as its own command, never piped: a pipe hides the exit code. Exit 2 means the base is unusable or git failed: stop and report it, never read it as an empty or clean result.
@@ -633,7 +637,7 @@ and stop.
 For each found file:
 
 ```bash
-python3 "${CLAUDE_PLUGIN_ROOT}/hooks/protolog-restore.py" strip "<file>" > "<file>.protolog-restored" \
+python3 "${DOER_ROOT}/hooks/protolog-restore.py" strip "<file>" > "<file>.protolog-restored" \
   && mv "<file>.protolog-restored" "<file>"
 ```
 
@@ -650,7 +654,7 @@ real code; should not happen under the inject rules, but a manual edit or an old
 session can still produce one) does the lenient fallback apply:
 
 ```bash
-python3 "${CLAUDE_PLUGIN_ROOT}/hooks/protolog-restore.py" strip "<file>" --lenient > "<file>.protolog-restored" \
+python3 "${DOER_ROOT}/hooks/protolog-restore.py" strip "<file>" --lenient > "<file>.protolog-restored" \
   && mv "<file>.protolog-restored" "<file>"
 ```
 
@@ -673,7 +677,7 @@ Before anything else, confirm no revert is still in progress. A live revert here
 Step 1+2's ON CONFLICT rule was not followed:
 
 ```bash
-"${CLAUDE_PLUGIN_ROOT}/lib/helpers/git-checks.sh" revert-in-progress
+"${DOER_ROOT}/lib/helpers/git-checks.sh" revert-in-progress
 ```
 
 If it exits 1 (prints something), STOP: do not verify, do not report cleanup as done.
@@ -681,7 +685,7 @@ Narrate that a revert is in flight, run `git revert --abort`, and return to Step
 ON CONFLICT block. If it exits 2, git failed: stop and report it, never read it as "no revert in progress".
 
 ```bash
-"${CLAUDE_PLUGIN_ROOT}/lib/helpers/git-checks.sh" trace PROTOLOG
+"${DOER_ROOT}/lib/helpers/git-checks.sh" trace PROTOLOG
 ```
 
 - Exit 0 (empty) -> narrate: *"No trace of `PROTOLOG - ` remains. Proceeding to restore phantom files."*
@@ -700,8 +704,8 @@ concept of "this file's changes came from one commit".
 
 **Determine `<BASE>`**: run the same auto-detection as inject Step 1 (upstream
 tracking -> develop -> main -> master). If multiple candidates are found, show them
-to the user via `AskUserQuestion` and let them pick one (same helper as inject Step 1:
-`"${CLAUDE_PLUGIN_ROOT}/lib/helpers/git-checks.sh" base-candidates`). The chosen branch
+to the user via `cap:ask` and let them pick one (same helper as inject Step 1:
+`"${DOER_ROOT}/lib/helpers/git-checks.sh" base-candidates`). The chosen branch
 is `<BASE>` for the rest of this step.
 
 Cross-reference which dirty files are outside the branch's intended changes (**phantoms**
@@ -711,7 +715,7 @@ byte-clean now that `sed` (Step 2) already removed their PROTOLOG lines. Restore
 testing must be kept.
 
 ```bash
-"${CLAUDE_PLUGIN_ROOT}/lib/helpers/git-ops.sh" restore-phantoms <BASE>
+"${DOER_ROOT}/lib/helpers/git-ops.sh" restore-phantoms <BASE>
 ```
 
 For each phantom, this runs `git diff --quiet -- "<phantom>"` and either restores it
@@ -767,7 +771,7 @@ Step 4), one gradle invocation covering every affected module, e.g.:
 ### Step 6 - Release the session marker (standalone only)
 
 If this cleanup run was invoked directly (`/wk:protologs cleanup` typed by the user),
-run `"${CLAUDE_PLUGIN_ROOT}/lib/helpers/session.sh" stop`. If it was invoked by `/wk:doer`
+run `"${DOER_ROOT}/lib/helpers/session.sh" stop`. If it was invoked by `/wk:doer`
 Stage 4 or `/wk:bugfix` Stage 6, skip this: those skills own the marker's lifecycle and
 release it themselves at their own wrapup, since the parent session is still active after
 this cleanup step returns.

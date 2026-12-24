@@ -19,6 +19,10 @@ allowed-tools: [Read, Edit, Grep, Glob, Bash, AskUserQuestion, Agent]
 
 # replay
 
+Doer root: ${CLAUDE_PLUGIN_ROOT}
+
+Here and in every file this skill points at, `${DOER_ROOT}` is that path: write it out in each command and subagent prompt (no shell has the variable). If the line above still shows a variable, the path is two levels above this skill's folder. First command, before the locale: `"${DOER_ROOT}/lib/helpers/engine.py" guide`. It says what `cap:` words and model names mean here; on exit 1 or 2 stop and say why. A `cap:` word with no `guide` output in sight (after compaction) means run it again.
+
 Emulates a bug scenario (a captured network response, an internal flag or kill
 switch, or both) directly in the current branch's source, so the exact scenario
 reproduces on a device without depending on the real backend, CMS, or A/B
@@ -102,11 +106,11 @@ Stage 6 invokes this skill in inject mode.
 
 ### Step 0 - Session marker + technique
 
-Run `"${CLAUDE_PLUGIN_ROOT}/lib/helpers/session.sh" start replay` (idempotent, safe
+Run `"${DOER_ROOT}/lib/helpers/session.sh" start replay` (idempotent, safe
 even when `/wk:bugfix` already started its own marker for this session).
 
 Then ask which technique the scenario needs. This is a closed set of 2-4 mutually
-exclusive options, so per `lib/narration.md` it is an `AskUserQuestion`, not plain
+exclusive options, so per `lib/narration.md` it is a `cap:ask`, not plain
 chat:
 
 - **Network response**: a captured Charles/HAR session drives the scenario.
@@ -147,24 +151,24 @@ When there is none, ask (plain chat, open-ended) for the `.har`, or a `.chls` to
 convert:
 
 ```bash
-"${CLAUDE_PLUGIN_ROOT}/lib/helpers/har.py" convert "<in.chls>" "<out.har>"
+"${DOER_ROOT}/lib/helpers/har.py" convert "<in.chls>" "<out.har>"
 ```
 
 ### Step 3 - Pick the endpoints
 
 ```bash
-"${CLAUDE_PLUGIN_ROOT}/lib/helpers/har.py" list "<har>"
+"${DOER_ROOT}/lib/helpers/har.py" list "<har>"
 ```
 
 Lists method/status/size/url per entry. **Never read a whole HAR into context**;
 HAR files are huge and most of it is irrelevant. Present the numbered list in chat
 (plain chat: the candidate count is unbounded, so it does not fit
-`AskUserQuestion`'s 4-option cap) and ask which entries drive the scenario.
+the option cap of `cap:ask`) and ask which entries drive the scenario.
 
 For the chosen ones:
 
 ```bash
-"${CLAUDE_PLUGIN_ROOT}/lib/helpers/har.py" head "<har>" "<idx>"
+"${DOER_ROOT}/lib/helpers/har.py" head "<har>" "<idx>"
 ```
 
 Prints only a short head of the body plus its key fields, never the full body at
@@ -184,7 +188,7 @@ about to be written into a source file and committed; even though the commit is
 push` publishes it.
 
 ```bash
-"${CLAUDE_PLUGIN_ROOT}/lib/helpers/har.py" scan "<har>" "<idx>"
+"${DOER_ROOT}/lib/helpers/har.py" scan "<har>" "<idx>"
 ```
 
 Prints a JSON array of candidates (`{"where": "header|body", "path": "...",
@@ -201,7 +205,7 @@ JSON is wasteful), a fidelity guarantee (a model retyping it can silently corrup
 a character and the repro fails in a way that looks like a real bug), and a
 safety guardrail (redaction happens before anything touches disk, not after).
 
-### Step 5 - Delegate the seam search and injection (Agent tool, general-purpose)
+### Step 5 - Delegate the seam search and injection (`cap:subagent`, general-purpose)
 
 The orchestrator does not search for the seam or write the block inline. Dispatch
 an agent with the prompt below, filling in the `<...>` markers. The agent locates
@@ -247,7 +251,7 @@ the orchestrator exactly where that splice goes and writes everything else.
 Before returning, run this yourself against every file you touched:
 
 ```bash
-python3 "${CLAUDE_PLUGIN_ROOT}/hooks/replay-restore.py" check <file> <(git show HEAD:<file>)
+python3 "${DOER_ROOT}/hooks/replay-restore.py" check <file> <(git show HEAD:<file>)
 ```
 
 Exit 0 means the file is clean (every change is inside a properly-formed block,
@@ -381,7 +385,7 @@ For network technique only (flag technique has nothing to splice). For each
 entry in `splice_points`:
 
 ```bash
-"${CLAUDE_PLUGIN_ROOT}/lib/helpers/har.py" splice "<har>" "<idx>" \
+"${DOER_ROOT}/lib/helpers/har.py" splice "<har>" "<idx>" \
   --target "<path>" --marker "<marker>" --lang <kotlin|swift|typescript|python|go> \
   --redact "<comma-joined approved paths from Step 4, or omit>"
 ```
@@ -406,7 +410,7 @@ lower `--max-bytes`).
 The orchestrator independently re-runs the same check, once, no edits, no loop:
 
 ```bash
-python3 "${CLAUDE_PLUGIN_ROOT}/hooks/replay-restore.py" check <file> <(git show HEAD:<file>)
+python3 "${DOER_ROOT}/hooks/replay-restore.py" check <file> <(git show HEAD:<file>)
 ```
 
 Any non-zero exit stops here; do not commit, do not fix, do not loop. Narrate the
@@ -431,7 +435,7 @@ git add -A && git commit --no-verify -m "[TEMP] REPLAY <TAG>: <what is forced> (
 anchors (`REPLAY START`, `[TEMP] REPLAY`) KEY-independent so cleanup works either
 way. `<N>` starts at 1 and increments each time inject runs again on this branch
 without an intervening cleanup (same round semantics as `/wk:protologs`;
-`"${CLAUDE_PLUGIN_ROOT}/lib/helpers/git-checks.sh" temp-rounds REPLAY` tells you
+`"${DOER_ROOT}/lib/helpers/git-checks.sh" temp-rounds REPLAY` tells you
 the current count; exit 2 means git failed, so stop and report it instead of reading a missing count as zero). Never push.
 
 ### Step 9 - Hand off
@@ -463,7 +467,7 @@ reaches its cleanup step.
 
 ### Step 1 - Session marker
 
-Run `"${CLAUDE_PLUGIN_ROOT}/lib/helpers/session.sh" start replay` (idempotent).
+Run `"${DOER_ROOT}/lib/helpers/session.sh" start replay` (idempotent).
 Required even on a fresh session, since `$PPID` changes between sessions and
 every guard is gated on a live marker; skipping this leaves the revert-conflict
 guard inert precisely when it matters.
@@ -471,7 +475,7 @@ guard inert precisely when it matters.
 ### Step 2+3 - Enumerate and revert [TEMP] REPLAY commits
 
 ```bash
-"${CLAUDE_PLUGIN_ROOT}/lib/helpers/git-ops.sh" revert-temp REPLAY
+"${DOER_ROOT}/lib/helpers/git-ops.sh" revert-temp REPLAY
 ```
 
 Enumerates every `[TEMP] REPLAY` commit and reverts each one, most recent first, through
@@ -510,8 +514,8 @@ Deduplicate. None found: narrate *"No REPLAY blocks found in the repo. The code
 is already clean."* and stop. For each found file:
 
 ```bash
-python3 "${CLAUDE_PLUGIN_ROOT}/hooks/replay-restore.py" strip "<file>" > "<file>.replay-restored"
-mv "<file>.replay-restored" "<file>"
+python3 "${DOER_ROOT}/hooks/replay-restore.py" strip "<file>" > "<file>.replay-restored" &&
+  mv "<file>.replay-restored" "<file>"
 ```
 
 This is the SAME transformation the integrity guard checked before the commit
@@ -531,14 +535,14 @@ Narrate the processed files.
 ### Step 4 - Verify complete cleanup
 
 ```bash
-"${CLAUDE_PLUGIN_ROOT}/lib/helpers/git-checks.sh" revert-in-progress
+"${DOER_ROOT}/lib/helpers/git-checks.sh" revert-in-progress
 ```
 
 Exit 1 (prints something): STOP, do not verify, do not report success; narrate the
 in-flight revert, abort it, return to Step 2+3's ON CONFLICT block. Exit 2 means the base is unusable or git failed: stop and report it, never read it as "no revert in progress".
 
 ```bash
-"${CLAUDE_PLUGIN_ROOT}/lib/helpers/git-checks.sh" trace REPLAY
+"${DOER_ROOT}/lib/helpers/git-checks.sh" trace REPLAY
 ```
 
 Exit 0 (empty): narrate *"No trace of REPLAY blocks or `PROTOLOG_RESPONSE - ` remains."*
@@ -556,7 +560,7 @@ STOP, do not report cleanup as done, do not auto-retry; hand the error to the de
 ### Step 6 - Release the session marker (standalone only)
 
 If this cleanup ran standalone (`/wk:replay cleanup` typed directly), run
-`"${CLAUDE_PLUGIN_ROOT}/lib/helpers/session.sh" stop`. If `/wk:bugfix` Stage 6
+`"${DOER_ROOT}/lib/helpers/session.sh" stop`. If `/wk:bugfix` Stage 6
 invoked it, skip: Stage 6 owns the marker's lifecycle and releases it at its own
 close.
 

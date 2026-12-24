@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # wk plugin: per-ticket state file helper (metadata.json / bugfix.json).
-# Spec: ${CLAUDE_PLUGIN_ROOT}/lib/state.md ("Writing metadata.json").
+# Spec: ${DOER_ROOT}/lib/state.md ("Writing metadata.json").
 #
 # Storage: ./.doer/tickets/<TICKET-ID>/<FILE>, relative to cwd (repo root).
 # Default FILE is metadata.json (doer); pass --file bugfix.json for bugfix.

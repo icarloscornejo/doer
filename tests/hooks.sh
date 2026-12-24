@@ -472,6 +472,8 @@ guard_case() { # guard_case <allow|deny> <label> <command as JSON string content
 SQ_ARGS='squash main T-1 doer'
 guard_case allow "squash pipe with the plugin-root path" \
   "printf '%s' \\\"fix: run hooks on git commit\\\" | \\\"\${CLAUDE_PLUGIN_ROOT}/lib/helpers/git-ops.sh\\\" $SQ_ARGS"
+guard_case allow "squash pipe with the neutral root path" \
+  "printf '%s' \\\"fix: run hooks on git commit\\\" | \\\"\${DOER_ROOT}/lib/helpers/git-ops.sh\\\" $SQ_ARGS"
 guard_case allow "squash pipe with an absolute path and a multiline message" \
   "printf '%s' \\\"fix: git commit\\n\\nbody\\\" | \\\"/opt/wk/7.0.0/lib/helpers/git-ops.sh\\\" $SQ_ARGS"
 guard_case allow "squash pipe with the repo-relative path and a single-quoted message" \

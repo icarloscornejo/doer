@@ -8,13 +8,13 @@ For each `metadata.plan.assumptions` entry, mark `VALIDATED`, `INVALIDATED` (wit
 
 ## 2. Capture lessons
 
-Read `"${CLAUDE_PLUGIN_ROOT}/lib/helpers/stage-checks.sh" options "<TICKET-ID>"` first. With `lessons: skip` ask nothing and write no lesson: `lessons_captured` is `[]`; go to the step 1 and 2 write at the end of this step.
+Read `"${DOER_ROOT}/lib/helpers/stage-checks.sh" options "<TICKET-ID>"` first. With `lessons: skip` ask nothing and write no lesson: `lessons_captured` is `[]`; go to the step 1 and 2 write at the end of this step.
 
 Otherwise scan the ticket for lesson signals before asking: the loop hit max iterations or needed 3; Stage 4 returned `RETURN_TO_BUILD`; an assumption was INVALIDATED; a security or data-integrity BLOCKER appeared late. Present any candidates (accept by number, `add: <lesson>`, `edit N: <text>`, or `none`); with no signals, ask once: *"Any lesson worth saving for future tickets? Reply with one, or `none`."*
 
 **Classify each accepted lesson.** `scope: general` when the takeaway is about Doer itself (a stage, a rule, a helper, a skill) and stays true with the project's code removed; `scope: project` when it needs the repo it was working on to make sense. When in doubt, `scope: project`. A general lesson also records `stage: <1-5>`, the Doer stage where it happened. Both go in the frontmatter of the lesson file.
 
-With a PR, before writing any lesson read "Lesson issues (step 2)" of `05-pr.md`: a re-entry reuses the slugs already prepared. Write each accepted lesson to the GLOBAL pool, `{slug}.md` in the folder `"${CLAUDE_PLUGIN_ROOT}/lib/helpers/lessons.sh" dir` prints (English, cross-project; it survives plugin updates):
+With a PR, before writing any lesson read "Lesson issues (step 2)" of `05-pr.md`: a re-entry reuses the slugs already prepared. Write each accepted lesson to the GLOBAL pool, `{slug}.md` in the folder `"${DOER_ROOT}/lib/helpers/lessons.sh" dir` prints (English, cross-project; it survives plugin updates):
 
 ```markdown
 ---
@@ -53,7 +53,7 @@ Draft `metadata.summary`: one paragraph in English (what was delivered, what act
 
 In no-PR mode (`metadata.no_pr` is true) read "PR-ready" as: one commit on top of the base branch. Everything else in this step runs as written.
 
-Read `"${CLAUDE_PLUGIN_ROOT}/lib/helpers/stage-checks.sh" options "<TICKET-ID>"` first.
+Read `"${DOER_ROOT}/lib/helpers/stage-checks.sh" options "<TICKET-ID>"` first.
 
 **`commit_message: single`.** Draft ONE message in the format below (no three candidates, no question, never ask): validate the subject after `<TICKET-ID>: ` and the body with `vocab-guard.sh`, persist it to `metadata.commit_message`, run the squash gate, and on a clean gate squash with `git-ops.sh squash <base> <TICKET-ID> doer --lint` (no squash question). A lint exit 1 names what is wrong and changed nothing: fix the message yourself, persist it again and retry. The rest of this step (gate, squash outcomes) applies as written.
 
@@ -64,25 +64,25 @@ component changed, the problem solved), not rewordings of the same sentence. Val
 three before presenting (Core Principle 10):
 
 ```bash
-printf '%s\n' "<candidate-1>" "<candidate-2>" "<candidate-3>" | "${CLAUDE_PLUGIN_ROOT}/lib/helpers/vocab-guard.sh"
+printf '%s\n' "<candidate-1>" "<candidate-2>" "<candidate-3>" | "${DOER_ROOT}/lib/helpers/vocab-guard.sh"
 ```
 
 A match means an internal label leaked; rewrite that candidate and re-validate, never
 present a matching draft. Present the three candidates in the chat as plain text, numbered
-1-3, each in its own fenced code block. Drafts NEVER go inside `AskUserQuestion`, only the
-selection does. Ask via `AskUserQuestion` with short labels (`Option 1` / `Option 2` /
-`Option 3`), marking the strongest `(Recommended)`; the tool's auto-appended "Other" is the
+1-3, each in its own fenced code block. Drafts NEVER go inside `cap:ask`, only the
+selection does. Ask via `cap:ask` with short labels (`Option 1` / `Option 2` /
+`Option 3`), marking the strongest `(Recommended)`; the free-text "Other" answer is the
 edit path, and a plain-chat reply (`1`, `2`, `3`, `edit: <text>`) is equally valid. Re-run
 `vocab-guard.sh` on any edited text before accepting it. Persist ONLY the chosen message to
 `metadata.commit_message` via a single `metadata.sh write`.
 
-**Squash gate, then offer to squash now** (`AskUserQuestion`: `Yes` / `No, I'll squash manually`). If this ticket ever ran `/wk:replay` or `/wk:protologs` standalone against this branch, gate on content before offering, since a legitimate `[TEMP]`/revert pair can remain in history even after a clean cleanup, so grepping commit subjects proves nothing. Run the squash gate as its own Bash command, never chained with the squash or any other step (`&&`, `;`, `||` or a pipe): its exit code is the decision.
+**Squash gate, then offer to squash now** (`cap:ask`: `Yes` / `No, I'll squash manually`). If this ticket ever ran `/wk:replay` or `/wk:protologs` standalone against this branch, gate on content before offering, since a legitimate `[TEMP]`/revert pair can remain in history even after a clean cleanup, so grepping commit subjects proves nothing. Run the squash gate as its own Bash command, never chained with the squash or any other step (`&&`, `;`, `||` or a pipe): its exit code is the decision.
 ```bash
-"${CLAUDE_PLUGIN_ROOT}/lib/helpers/git-checks.sh" squash-gate <base>
+"${DOER_ROOT}/lib/helpers/git-checks.sh" squash-gate <base>
 ```
 Exit 1 or 2: STOP. Do not squash and do not offer the squash. Report the printed lines to the dev (and to the orchestrator when one is driving), even when the match looks like a false positive; only the dev decides what happens next. Exit 1 means a marker was added by the branch (the printed lines name the file); exit 2 means the base is unusable or git failed. A repo that documents or tests the markers (this kit does) lists the paths where that text is legitimate in `.doer-gate-ignore` at its base branch; the gate skips only those paths and still fails on a marker anywhere else. Only on a clean gate (exit 0, or when neither skill ever ran on this branch), proceed in a separate command: on yes,
 ```bash
-printf '%s' "<chosen message>" | "${CLAUDE_PLUGIN_ROOT}/lib/helpers/git-ops.sh" squash <base> <TICKET-ID> doer
+printf '%s' "<chosen message>" | "${DOER_ROOT}/lib/helpers/git-ops.sh" squash <base> <TICKET-ID> doer
 ```
 prints `SKIP: 1 commit` alone (nothing to commit) or `BACKUP <ref>` followed by the squash itself (backup ref, `reset --soft`, commit with the repo's commit hooks, verify exactly 1 commit remains); a single commit is re-created the same way through the hooks (new SHA) and its output ends with `SKIP: 1 commit`. Hooks can be slow: run it with the Bash tool timeout set to 600000 ms. By outcome:
 - Exit 0: narrate the backup ref, if one was printed (rollback: `git reset --hard <ref>`).
@@ -102,20 +102,20 @@ With a PR, follow "PR description (step 6)" of `05-pr.md`.
 ## 7. History cleanup
 
 ```bash
-"${CLAUDE_PLUGIN_ROOT}/lib/helpers/git-checks.sh" doer-history <base>
+"${DOER_ROOT}/lib/helpers/git-checks.sh" doer-history <base>
 ```
 
 Exit 2 means the base is unusable or git failed: stop and report it, never read it as an empty or clean result. Empty (the normal case with the Workspace Guard active from intake) → skip. Otherwise confirm with the dev (destructive, rewrites SHAs), then:
 
 ```bash
-"${CLAUDE_PLUGIN_ROOT}/lib/helpers/git-ops.sh" scrub-history <base> <TICKET-ID> doer
+"${DOER_ROOT}/lib/helpers/git-ops.sh" scrub-history <base> <TICKET-ID> doer
 ```
 
 Prints `BACKUP <ref>` before rewriting anything, then backs up, runs `filter-branch` scoped to `<base>..HEAD` only, drops `refs/original/refs/heads/<branch>`, and verifies the log is now empty. Files on disk are never touched, only history. Read the exit code with the output: exit 1 with no BACKUP line means the working tree is dirty and `scrub-history` refused before touching anything (there is nothing to roll back and no reset is to be offered: ask the dev to commit or stash, then run it again); exit 1 after a `BACKUP <ref>` line means `.doer/` somehow survived the rewrite, so narrate the backup ref (rollback: `git reset --hard <ref>`); exit 2 after a `BACKUP <ref>` line means a git step failed mid-rewrite, so narrate the ref and the rollback and stop.
 
 ## 8. Close
 
-Precondition: step 6 has the dev's explicit approval of the PR description (or `"skipped"`); if not, this step does not run. Release the lock and the session marker: `"${CLAUDE_PLUGIN_ROOT}/lib/helpers/workspace-guard.sh" release "<TICKET-ID>"`. Self-check: `metadata.commit_message` and `metadata.pr_description` are non-null (or `"skipped"`); if either is missing, jump back to that step now, before any closing narration. Record the cost first: `"${CLAUDE_PLUGIN_ROOT}/lib/helpers/cost.sh" record "<TICKET-ID>" > .doer/tickets/<TICKET-ID>/cost-record.json` (prints one JSON object, never fails). If that output is empty or not a JSON object, use `"${CLAUDE_PLUGIN_ROOT}/lib/helpers/cost.sh" unknown "<reason>"` instead, so a close is never blocked by cost. Build ONE jq filter that in a single pass sets `metadata.summary`, `metadata.status = "complete"`, `metadata.completed_at` (all held from step 4), `.cost = $cost[0]` and `stages.5` complete (`completed_at`); call `metadata.sh write "<TICKET-ID>" '<filter>' --slurpfile cost .doer/tickets/<TICKET-ID>/cost-record.json --require 5:complete` exactly once, then delete `cost-record.json` after the successful write. `--require` validates the required fields per `lib/state.md` against the transformed document before swapping; on failure, back-fill and write again as a NEW transition.
+Precondition: step 6 has the dev's explicit approval of the PR description (or `"skipped"`); if not, this step does not run. Release the lock and the session marker: `"${DOER_ROOT}/lib/helpers/workspace-guard.sh" release "<TICKET-ID>"`. Self-check: `metadata.commit_message` and `metadata.pr_description` are non-null (or `"skipped"`); if either is missing, jump back to that step now, before any closing narration. Record the cost first: `"${DOER_ROOT}/lib/helpers/cost.sh" record "<TICKET-ID>" > .doer/tickets/<TICKET-ID>/cost-record.json` (prints one JSON object, never fails). If that output is empty or not a JSON object, use `"${DOER_ROOT}/lib/helpers/cost.sh" unknown "<reason>"` instead, so a close is never blocked by cost. Build ONE jq filter that in a single pass sets `metadata.summary`, `metadata.status = "complete"`, `metadata.completed_at` (all held from step 4), `.cost = $cost[0]` and `stages.5` complete (`completed_at`); call `metadata.sh write "<TICKET-ID>" '<filter>' --slurpfile cost .doer/tickets/<TICKET-ID>/cost-record.json --require 5:complete` exactly once, then delete `cost-record.json` after the successful write. `--require` validates the required fields per `lib/state.md` against the transformed document before swapping; on failure, back-fill and write again as a NEW transition.
 
 Closing narration (in the operating locale): render `metadata.summary`, then: *"Ticket <TICKET-ID> complete. <N> commit(s) on `<branch>`. Run your pre-commit checks, use the commit message and PR description above, then push and open the PR manually (or keep everything as is)."*
 

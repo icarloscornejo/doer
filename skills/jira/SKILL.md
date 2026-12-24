@@ -12,9 +12,13 @@ allowed-tools: [Read, Bash]
 
 # /wk:jira - set this project's Jira base URL
 
-Per-project, git-excluded. Run `"${CLAUDE_PLUGIN_ROOT}/lib/helpers/workspace-guard.sh" acquire --no-lock` first (steps 1-3 of `lib/workspace-guard.md`, not the per-ticket lock: this command is not ticket-scoped) so `.doer/` is excluded before writing `config.json`.
+Doer root: ${CLAUDE_PLUGIN_ROOT}
 
-1. Run `"${CLAUDE_PLUGIN_ROOT}/lib/helpers/jira.sh" set-url "<url>"` from the repo root. Persists to this project's `./.doer/config.json`.
+Here and in every file this skill points at, `${DOER_ROOT}` is that path: write it out in each command and subagent prompt (no shell has the variable). If the line above still shows a variable, the path is two levels above this skill's folder. First command, before the locale: `"${DOER_ROOT}/lib/helpers/engine.py" guide`. It says what `cap:` words and model names mean here; on exit 1 or 2 stop and say why. A `cap:` word with no `guide` output in sight (after compaction) means run it again.
+
+Per-project, git-excluded. Run `"${DOER_ROOT}/lib/helpers/workspace-guard.sh" acquire --no-lock` first (steps 1-3 of `lib/workspace-guard.md`, not the per-ticket lock: this command is not ticket-scoped) so `.doer/` is excluded before writing `config.json`.
+
+1. Run `"${DOER_ROOT}/lib/helpers/jira.sh" set-url "<url>"` from the repo root. Persists to this project's `./.doer/config.json`.
 2. Confirm the saved URL.
 3. If no `<url>` was given, ask for one (plain chat); there is nothing sensible to default to.
 

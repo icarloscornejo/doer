@@ -182,6 +182,8 @@ def env():
     values = {
         "ENGINE_NAME": engine["name"],
         "ENGINE_SESSION_ID": os.environ.get(engine.get("session_env", ""), ""),
+        "ENGINE_SESSION_VAR": engine.get("session_env", ""),
+        "ENGINE_ROOT": os.environ.get(engine.get("root_env", ""), ""),
         "ENGINE_CONFIG_DIR": config_dir(engine),
         "ENGINE_PLAN_MODEL": models.get("plan", "") if "models" in engine["capabilities"] else "",
         # Every engine: a session of one must not take a live marker or lock of another.

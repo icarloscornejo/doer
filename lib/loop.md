@@ -19,7 +19,7 @@ Used by Stage 3 (Build). **Max 3 iterations.** Beyond that, cost outpaces value;
 
 ## Persistence
 
-Writes go through `"${CLAUDE_PLUGIN_ROOT}/lib/helpers/metadata.sh" write` (`lib/state.md`, "Writing metadata.json"). Each iteration appends both `code_review` and `changelog` in ONE call, e.g. `.code_review += [$review_entry] | .changelog += [$changelog_entry]` with `--argjson`, never two separate writes for the same iteration's close.
+Writes go through `"${DOER_ROOT}/lib/helpers/metadata.sh" write` (`lib/state.md`, "Writing metadata.json"). Each iteration appends both `code_review` and `changelog` in ONE call, e.g. `.code_review += [$review_entry] | .changelog += [$changelog_entry]` with `--argjson`, never two separate writes for the same iteration's close.
 
 Each iteration appends one entry to `metadata.code_review`:
 
@@ -46,7 +46,7 @@ Every producing agent also appends to `metadata.changelog` (append-only, one-lin
 
 ## Delegation
 
-Heavy artifact work (writing tests/code, reviewing, fixing) goes through the Agent tool; sub-agents get isolated context windows (which makes read budgets meaningful) and enable parallelism. The orchestrator inlines every input the sub-agent needs (metadata slices, last 1-3 changelog entries, the diff); sub-agents never read sidecar files and never ask the user questions. The orchestrator itself only does state reads/writes, deterministic checks, narration, and transitions.
+Heavy artifact work (writing tests/code, reviewing, fixing) goes through `cap:subagent`; sub-agents get isolated context windows (which makes read budgets meaningful) and enable parallelism. The orchestrator inlines every input the sub-agent needs (metadata slices, last 1-3 changelog entries, the diff); sub-agents never read sidecar files and never ask the user questions. The orchestrator itself only does state reads/writes, deterministic checks, narration, and transitions.
 
 ## Read budgets (soft caps, stated in every prompt)
 
@@ -61,12 +61,12 @@ Add to every prompt: *"Read budget: N source files. If a BLOCKER genuinely requi
 
 ## Iteration 1 (clean slate)
 
-1. **Writer** Agent produces the artifact, returns a changelog appendix.
-2. **Reviewer** Agent returns findings JSON; orchestrator persists it to `metadata.code_review`.
-3. **AUTO_FIXes**: a fixer Agent applies each mechanically ("no design changes") and returns its own appendix.
+1. **Writer** subagent produces the artifact, returns a changelog appendix.
+2. **Reviewer** subagent returns findings JSON; orchestrator persists it to `metadata.code_review`.
+3. **AUTO_FIXes**: a fixer subagent applies each mechanically ("no design changes") and returns its own appendix.
 4. Zero BLOCKERs → converged: narrate `"Converged. N AUTO_FIXes applied, M SUGGESTIONs logged."` and proceed. Otherwise → iteration 2.
 
-## Iteration 2+ (delta-aware, ONE combined Agent)
+## Iteration 2+ (delta-aware, ONE combined subagent)
 
 Iter 1 already had a fresh-eyes review; iter 2+ verifies targeted fixes. One combined fixer-reviewer receives inline: ac, plan, last 2 changelog entries, last code_review entry, prior BLOCKERs with IDs, and the diff. Instructions:
 

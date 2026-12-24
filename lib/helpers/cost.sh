@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # wk plugin: cost per ticket helper (/wk:doer and /wk:bugfix).
-# Spec: ${CLAUDE_PLUGIN_ROOT}/lib/state.md (cost_sessions, cost).
+# Spec: ${DOER_ROOT}/lib/state.md (cost_sessions, cost).
 #
 # The ticket cost is measured from the session transcripts the ticket worked in:
 # tokens per model (deduplicated by message id across every registered session)

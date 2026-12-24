@@ -2,6 +2,12 @@
 
 All notable changes to the Doer Work Kit. Follows SemVer. History for 1.x through 6.9.0 is archived at [`docs/CHANGELOG-archive-6x.md`](./docs/CHANGELOG-archive-6x.md).
 
+## 7.42.0
+
+### Changed
+
+- **Skills and stages ask for a capability instead of naming a Claude tool or model (DOER-31, part 2 of 2).** They say `cap:ask`, `cap:subagent`, `cap:plan-enter` and the model roles `plan` and `light`, and `engine.py guide`, the first command of every skill, says what those are in the running engine. A test fails when an engine's tool, model or variable name appears outside its engine file. Each `SKILL.md` names the plugin folder once, in its `Doer root:` line. Nothing changes for a Claude Code session.
+
 ## 7.41.0
 
 ### Added

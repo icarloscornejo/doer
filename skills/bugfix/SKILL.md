@@ -12,18 +12,22 @@ description: >-
   the app's fault (API / CMS / backend / data / env) produces a mini-spike ready
   to post to Jira. Pass --no-pr at start for a branch that merges straight to
   its base branch (no PR description, merge-and-push closing line). Use /wk:doer for planned feature/refactor tickets instead.
-version: 7.41.0
+version: 7.42.0
 user-invocable: true
 allowed-tools: [Read, Write, Edit, Grep, Glob, Bash, AskUserQuestion, WebFetch, EnterPlanMode, ExitPlanMode, Skill, Agent]
 ---
 
 # /wk:bugfix - bug triage pipeline
 
+Doer root: ${CLAUDE_PLUGIN_ROOT}
+
+Here and in every file this skill points at, `${DOER_ROOT}` is that path: write it out in each command and subagent prompt (no shell has the variable). If the line above still shows a variable, the path is two levels above this skill's folder. First command, before the locale: `"${DOER_ROOT}/lib/helpers/engine.py" guide`. It says what `cap:` words and model names mean here; on exit 1 or 2 stop and say why. A `cap:` word with no `guide` output in sight (after compaction) means run it again.
+
 A deterministic pipeline: **Jira ticket → ordered context → investigation (plan mode) → verdict → fix-or-spike**.
 
-- **Best run in opusplan.** Stages 0-3 and 5-6 are mechanical. Stage 4 uses `EnterPlanMode` so the investigation runs on the strongest model; execution drops back on `ExitPlanMode`. The skill cannot force the session model; at the top of Stage 4 it reminds the user, and before Stage 5 `stage-checks.sh plan-model` refuses a plan Opus did not write. Without plan mode, an Opus agent writes the verdict and plan. Everything that needs `Bash` (downloads, `.chls` conversion, HAR parsing) runs before Stage 4, in Stages 0-3, since plan mode does not inherit the session's own permission mode: outside auto mode a `Bash` call inside `EnterPlanMode` prompts for approval on every single invocation, turning the investigation into a click-through instead of a one-shot. Stage 4 uses `Read`/`Grep`/`Glob` on the already-gathered evidence and the codebase, and in an auto mode session `Bash` only to read. With `plan_mode: native` in `run-rules.md` the approved plan is kept in `plan.md`, also for a ticket that runs alone.
+- **Best run on the session model** that `guide` prints. Stages 0-3 and 5-6 are mechanical. Stage 4 uses `cap:plan-enter` so the investigation runs on the strongest model; execution drops back on `cap:plan-exit`. The skill cannot force the session model; at the top of Stage 4 it reminds the user, and before Stage 5 `stage-checks.sh plan-model` refuses a plan the planning model did not write. Without plan mode, a subagent on `model: "plan"` writes the verdict and plan. Everything that needs `Bash` (downloads, `.chls` conversion, HAR parsing) runs before Stage 4, in Stages 0-3, since plan mode only reads, as `cap:plan-enter` says. Stage 4 works on the already-gathered evidence and the codebase. With `plan_mode: native` in `run-rules.md` the approved plan is kept in `plan.md`, also for a ticket that runs alone.
 - **Single source of truth:** one lean `bugfix.json` per ticket. Heavy raw data (full description, comments, HAR bodies) lives in files on disk and is read **on demand only**, never inlined into the JSON.
-- **Jira access** goes through `"${CLAUDE_PLUGIN_ROOT}/lib/helpers/jira.sh"`, configured **per-project** at `./.doer/config.json` (git-excluded), via `/wk:setup` or `/wk:jira <url>`. The token is full-env: `$JIRA_PAT` by default, or whatever `jira_token_env` names; never persisted. If `jira.sh config` reports missing `base_url` or `token_present: false`, run the auto-detect pass (candidate env var NAMEs only, never values; see `/wk:setup`'s `SKILL.md`) before giving up and pointing the user at `/wk:setup`.
+- **Jira access** goes through `"${DOER_ROOT}/lib/helpers/jira.sh"`, configured **per-project** at `./.doer/config.json` (git-excluded), via `/wk:setup` or `/wk:jira <url>`. The token is full-env: `$JIRA_PAT` by default, or whatever `jira_token_env` names; never persisted. If `jira.sh config` reports missing `base_url` or `token_present: false`, run the auto-detect pass (candidate env var NAMEs only, never values; see `/wk:setup`'s `SKILL.md`) before giving up and pointing the user at `/wk:setup`.
 
 ## Storage layout (hybrid)
 
@@ -80,7 +84,7 @@ A deterministic pipeline: **Jira ticket → ordered context → investigation (p
 
 `runtime_build_command` is the command that builds and runs the app on device (asked once in Stage 6, only when a device tester is set). `device_verification` is `null` unless the device tester ran in Stage 6: `{shadow, outcome: PASS|FAIL|UNCLEAR|UNAVAILABLE, base_build, fails_before, passes_after, verdicts, evidence, note, summary, seconds, cost_usd, recorded_at}`, all redacted, written by `device-tester.sh verify` (`docs/commands.md`, "Device tester").
 
-**Rule:** after each stage, update `bugfix.json` in ONE `"${CLAUDE_PLUGIN_ROOT}/lib/helpers/metadata.sh" write "<KEY>" '<filter>' --file bugfix.json` call (`current_stage`, `stages[n]="complete"`, the fields that stage owns, all in the same jq filter). Never `Write`/`Edit` `bugfix.json` directly, and never split one stage's close into two writes: see `lib/state.md`, "Writing metadata.json" (applies equally to `bugfix.json`), for why. Keep it lean; raw text goes to `ticket.md`, network dumps stay as `.har`.
+**Rule:** after each stage, update `bugfix.json` in ONE `"${DOER_ROOT}/lib/helpers/metadata.sh" write "<KEY>" '<filter>' --file bugfix.json` call (`current_stage`, `stages[n]="complete"`, the fields that stage owns, all in the same jq filter). Never `Write`/`Edit` `bugfix.json` directly, and never split one stage's close into two writes: see `lib/state.md`, "Writing metadata.json" (applies equally to `bugfix.json`), for why. Keep it lean; raw text goes to `ticket.md`, network dumps stay as `.har`.
 
 ## Stages
 

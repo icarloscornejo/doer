@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # wk plugin: locale preferences helper.
-# Spec: ${CLAUDE_PLUGIN_ROOT}/lib/narration.md and lib/state.md.
+# Spec: ${DOER_ROOT}/lib/narration.md and lib/state.md.
 #
 # Storage: <engine config folder>/wk/preferences.json (lib/engines/*.json)
 # (override with $WK_PREFERENCES_FILE for tests). One file per engine

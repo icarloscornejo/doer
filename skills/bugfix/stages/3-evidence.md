@@ -5,7 +5,7 @@ Runs entirely outside plan mode, since it is the stage that does the actual `Bas
 1. **HAR evidence digest** (skip with a note if `attachments[]` has no converted `.har` and no screenshots; `evidence` stays `[]`). For each converted `.har`, extract ONLY the requests that matter, filter by `signals.technical` (endpoint ids, BO/context ids, flag names). Never read a whole HAR into context; they are huge.
 
    ```bash
-   "${CLAUDE_PLUGIN_ROOT}/lib/helpers/har.py" digest "<artifacts_dir>/<charles/name.har>" "<term1>" "<term2>"
+   "${DOER_ROOT}/lib/helpers/har.py" digest "<artifacts_dir>/<charles/name.har>" "<term1>" "<term2>"
    ```
 
    Refine iteratively: grep response bodies for the specific identifiers (e.g. a context id present in one session and absent in another; a flag value; a status code). Distill each finding into a **one-line** entry in `evidence[]`:
@@ -19,11 +19,11 @@ Runs entirely outside plan mode, since it is the stage that does the actual `Bas
 
 2. **Entry points**, in three steps:
 
-   **2a. Recover before asking.** Run `"${CLAUDE_PLUGIN_ROOT}/lib/helpers/entrypoints.sh" match <terms>` with `signals.technical` terms plus keywords from `title`. For each hit, validate every path with `test -f`: a path that no longer exists gets narrated plainly (`"<path> from the '<topic>' entry point no longer exists, was it moved/renamed?"`) and the dev is offered to fix or drop it right there, in the same turn. This replaces MAJOR-version pruning (what `wk:doer`'s lessons pool uses): an entry point does not go stale because the skill got a version bump, it goes stale because the file moved. Surviving paths become the **recommended** option in the `AskUserQuestion` below, shown with their `topic` and `captured_from` so the dev knows where they came from.
+   **2a. Recover before asking.** Run `"${DOER_ROOT}/lib/helpers/entrypoints.sh" match <terms>` with `signals.technical` terms plus keywords from `title`. For each hit, validate every path with `test -f`: a path that no longer exists gets narrated plainly (`"<path> from the '<topic>' entry point no longer exists, was it moved/renamed?"`) and the dev is offered to fix or drop it right there, in the same turn. This replaces MAJOR-version pruning (what `wk:doer`'s lessons pool uses): an entry point does not go stale because the skill got a version bump, it goes stale because the file moved. Surviving paths become the **recommended** option in the `cap:ask` below, shown with their `topic` and `captured_from` so the dev knows where they came from.
 
       No hits → fall back to the current behavior: offer the area inferred from `signals`/`evidence` and "search the codebase yourself".
 
-   **2b. Ask.** One `AskUserQuestion` offering: the recovered paths (if any, recommended), the inferred area, and "search the codebase yourself". Save the answer into `entry_points[]` (paths, or the literal `"search"`).
+   **2b. Ask.** One `cap:ask` offering: the recovered paths (if any, recommended), the inferred area, and "search the codebase yourself". Save the answer into `entry_points[]` (paths, or the literal `"search"`).
 
       Then, only when the answer is real paths (never on `"search"`), a **second, conditional** question about persisting it, one case at a time:
       - **No stored entry for this topic** and the dev gave real paths: ask whether to save it as a standing rule for future tickets on `<proposed topic>` (options: *save* / *just this ticket*; the tool's "Other" is the edit-the-topic path). On save → `entrypoints.sh save --topic <t> --paths <p> --keywords <k> --from <KEY>`; set `entry_points_topic` to `<t>`.

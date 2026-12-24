@@ -5,7 +5,7 @@ Auxiliary commands beyond `/doer <TICKET-ID>`. `status` and `list` are read-only
 ## `/doer status <TICKET-ID>`
 
 ```bash
-"${CLAUDE_PLUGIN_ROOT}/lib/helpers/metadata.sh" status <TICKET-ID>
+"${DOER_ROOT}/lib/helpers/metadata.sh" status <TICKET-ID>
 ```
 
 Renders from `metadata.json` or `bugfix.json`, whichever exists for this ticket (auto-detected):
@@ -32,7 +32,7 @@ When Stage 4 is complete, a `Verify evidence:` block follows: per AC its verdict
 ## `/doer list`
 
 ```bash
-"${CLAUDE_PLUGIN_ROOT}/lib/helpers/metadata.sh" list
+"${DOER_ROOT}/lib/helpers/metadata.sh" list
 ```
 
 One line per directory under `./.doer/tickets/`, covering both ticket kinds (`metadata.json` → doer, `bugfix.json` → bugfix):
@@ -52,6 +52,6 @@ Locale and Jira config are no longer doer subcommands: use `/wk:locale <code>`, 
 Standalone version of the wrapup's history cleanup (step 7 in `05-wrapup.md`). Use it when the cleanup was declined at wrapup, or to scrub `.doer/` from imported pre-existing commits mid-flight.
 
 1. Read `metadata.json`; resolve branch and base. Verify the branch is checked out (ask before switching).
-2. Run `"${CLAUDE_PLUGIN_ROOT}/lib/helpers/workspace-guard.sh" acquire "<TICKET-ID>" doer` (contract: `lib/workspace-guard.md`).
-3. Run the same detection + rewrite as wrapup step 7 (`"${CLAUDE_PLUGIN_ROOT}/lib/helpers/git-checks.sh" doer-history <base>`, then `git-ops.sh scrub-history <base> <TICKET-ID> doer` on confirmation), with explicit dev confirmation before rewriting. Exit 2 means the base is unusable or git failed: stop and report it, never read it as an empty or clean result.
+2. Run `"${DOER_ROOT}/lib/helpers/workspace-guard.sh" acquire "<TICKET-ID>" doer` (contract: `lib/workspace-guard.md`).
+3. Run the same detection + rewrite as wrapup step 7 (`"${DOER_ROOT}/lib/helpers/git-checks.sh" doer-history <base>`, then `git-ops.sh scrub-history <base> <TICKET-ID> doer` on confirmation), with explicit dev confirmation before rewriting. Exit 2 means the base is unusable or git failed: stop and report it, never read it as an empty or clean result.
 4. Safety: when `scrub-history` printed a `BACKUP <ref>` line, narrate the backup ref (`git reset --hard <ref>` rolls back). Exit 1 with no BACKUP line means it refused because the working tree is dirty and touched nothing: offer no rollback, ask the dev to commit or stash and run it again. If the branch has an upstream with commits others may have based work on (`git rev-list --count @{u}..HEAD` / `HEAD..@{u}`), warn before rewriting.

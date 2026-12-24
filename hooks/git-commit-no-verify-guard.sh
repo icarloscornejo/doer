@@ -25,7 +25,7 @@ cmd="$(printf '%s' "$input" | jq -r '.tool_input.command // ""')"
 # The final squash is the one commit that runs the hooks, and it commits inside
 # git-ops.sh. Its message may mention "git commit", so the documented pipe is
 # allowed: anchored at both ends, nothing in it can expand into a command.
-squash_pipe="^printf '%s' (\"[^\"\$\`\\\\]*\"|'[^']*') \\| \"?((\\\$\\{CLAUDE_PLUGIN_ROOT\\}|[A-Za-z0-9_./~-]*)/)?lib/helpers/git-ops\\.sh\"? squash [^;&|<>\$()\`[:cntrl:]]*\$"
+squash_pipe="^printf '%s' (\"[^\"\$\`\\\\]*\"|'[^']*') \\| \"?((\\\$\\{(DOER|[A-Z]+_PLUGIN)_ROOT\\}|[A-Za-z0-9_./~-]*)/)?lib/helpers/git-ops\\.sh\"? squash [^;&|<>\$()\`[:cntrl:]]*\$"
 [[ "$cmd" =~ $squash_pipe ]] && exit 0
 
 case "$cmd" in

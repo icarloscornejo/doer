@@ -764,7 +764,7 @@ case "$CMD" in
               | add // 0) >= $g[0].deficit;
           def reason($f): ([$J[] | select(.path == $f.file and .line_text == $f.text)][0]
                            // [$J[] | select(.path == $f.file)][0]).reason;
-          def cmd($f): "\"${CLAUDE_PLUGIN_ROOT}/lib/helpers/metadata.sh\" write " + $id + $ff
+          def cmd($f): "\"${DOER_ROOT}/lib/helpers/metadata.sh\" write " + $id + $ff
               + " '.test_weakening_justifications = ((.test_weakening_justifications // []) + [{path: $p, line_text: $t, reason: $r}])'"
               + " --arg p " + ($f.file | q) + " --arg t " + ($f.text | q) + " --arg r '<why>'";
           def head($f): $f.kind + " " + $f.file + ":" + $f.line + " " + $f.text;
