@@ -121,6 +121,40 @@ Three things Codex cannot give Doer, and what Doer does instead:
   are not supported.
 - `usage`: the cost of a ticket is recorded as `unknown`.
 
+## Gemini (agy)
+
+Doer also installs in the Antigravity CLI (`agy`), seen on 1.6.4:
+
+```bash
+agy plugin install https://github.com/icarloscornejo/doer.git   # install, and run it again to update
+agy plugin uninstall wk
+```
+
+This changes nothing in Claude Code. Then use `/setup` and `/doer ABC-123` in
+agy.
+
+Two capabilities of [the engine contract](lib/engine-contract.md) use their
+fallback (`lib/helpers/engine-check gemini` shows them):
+
+- `plan`: agy has no plan mode the model can enter. The planning model writes
+  `plan.md`, and a crosscheck or you approve it. Which model wrote it is not
+  checked.
+- `usage`: Doer cannot read agy's transcripts, so a ticket's cost is `unknown`.
+
+Rules and limits:
+
+- A ticket starts or resumes only on your `agy login` account. An API key,
+  another billing login or `useG1Credits` is refused with the reason.
+- At the usage limit agy stops. After the reset, run `/doer <ID>`, in a new
+  session or in `agy --conversation <id>`. In a resumed conversation make it the
+  first message: until it runs, the guards are off and the login is unchecked.
+- agy's command sandbox blocks writes to `.git`, so git commands run outside it,
+  after you or agy's review approve them.
+- The guards run from `hooks.json`. Known gaps: a guard that agy stops at 60
+  seconds lets the command through, no guard sees `send_command_input`, and the
+  login check does not see a provider passed with `--settings` or a business
+  login billed by use.
+
 ## Built for the team you work with.
 
 **Nothing internal leaks.** Ticket state lives in `.doer/`, which never
@@ -162,11 +196,12 @@ Before you enable it, check that the managed policy hooks and commands that appl
 ## Working on the plugin
 
 Installed plugins update by version, so a change merged without a new one
-reaches nobody. Every change in `skills`, `lib`, `hooks`, `commands` or `.codex-plugin` raises
+reaches nobody. Every change in `skills`, `lib`, `hooks`, `commands`, `hooks.json`,
+`.codex-plugin` or `.antigravity-plugin` raises
 the version above the one on `origin/main`, in the same commit: a minor for
 something new, a patch for a fix, a major when the `metadata.json` schema
 breaks. Write it in `.claude-plugin/plugin.json`, `.codex-plugin/plugin.json`,
-`skills/doer/SKILL.md`,
+`.antigravity-plugin/plugin.json`, `skills/doer/SKILL.md`,
 `skills/bugfix/SKILL.md`, the last line of this README and a new heading in
 `CHANGELOG.md`; never leave text under "Unreleased". The `version` of the other
 skills is their own, a release does not touch it. A change only of tests or
@@ -191,4 +226,4 @@ bash tests/helpers.sh && bash tests/hooks.sh && bash tests/skills.sh
 
 ---
 
-<p align="center"><sub>Plugin version 7.43.0. MIT licensed.</sub></p>
+<p align="center"><sub>Plugin version 7.44.0. MIT licensed.</sub></p>

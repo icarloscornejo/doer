@@ -11,7 +11,7 @@
 # git-commit-no-verify-guard.sh for the full rationale.
 set -euo pipefail
 
-[ -f ".doer/wk-session-${PPID}.json" ] || exit 0
+[ -f "${WK_MARKER_DIR:-.}/.doer/wk-session-${WK_SESSION_PID:-$PPID}.json" ] || exit 0
 
 input="$(cat)"
 cmd="$(printf '%s' "$input" | jq -r '.tool_input.command // ""')"

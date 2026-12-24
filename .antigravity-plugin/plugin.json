@@ -1,0 +1,11 @@
+{
+  "name": "wk",
+  "version": "7.44.0",
+  "description": "Doer Work Kit: ticket execution (doer), bug triage (bugfix), bug-scenario replay (replay), runtime debug logs (protologs).",
+  "author": {
+    "name": "Carlos Cornejo"
+  },
+  "homepage": "https://github.com/icarloscornejo/doer",
+  "repository": "https://github.com/icarloscornejo/doer",
+  "license": "MIT"
+}

@@ -95,10 +95,14 @@ case "$CMD" in
           if ENGINE_ENV="$("$HERE/engine.py" env)"; then
             eval "$ENGINE_ENV"
             ALIVE=0
-            COMM="$(ps -o comm= -p "$LOCK_PID" 2>/dev/null)" || COMM="" # ps exits 1 for a dead pid
+            PS_RC=0
+            COMM="$(ps -o comm= -p "$LOCK_PID" 2>/dev/null)" || PS_RC=$? # ps exits 1 for a dead pid
             for name in $ENGINE_PROCESSES; do
               case "$COMM" in *"$name"*) ALIVE=1 ;; esac
             done
+            if [ "$PS_RC" -gt 1 ]; then # ps cannot run (a sandbox): only a pid that does not exist is dead
+              case "$(LC_ALL=C kill -0 "$LOCK_PID" 2>&1)" in *"No such process"*) ;; *) ALIVE=1 ;; esac
+            fi
           fi
         fi
         if [ "$ALIVE" -eq 1 ] && [ "$AGE" -lt 1800 ]; then

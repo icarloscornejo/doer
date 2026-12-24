@@ -13,7 +13,7 @@
 set -u
 
 ROOT="${1:?usage: version-contract.sh <repo-root>}"
-VERSION_FILES=".claude-plugin/plugin.json .codex-plugin/plugin.json skills/doer/SKILL.md skills/bugfix/SKILL.md README.md CHANGELOG.md"
+VERSION_FILES=".claude-plugin/plugin.json .codex-plugin/plugin.json .antigravity-plugin/plugin.json skills/doer/SKILL.md skills/bugfix/SKILL.md README.md CHANGELOG.md"
 MAIN_REF="refs/remotes/origin/main"
 
 PASS=0
@@ -35,7 +35,7 @@ fi
 # The base is the merge-base, so a branch behind main answers only for its own changes. The diff
 # reads the working tree: uncommitted edits count, a new file counts once it is added.
 if BASE="$(git -C "$ROOT" merge-base "$MAIN_REF" HEAD 2>/dev/null)" \
-  && CHANGED="$(git -C "$ROOT" diff --name-only "$BASE" -- skills lib hooks commands .codex-plugin ':(exclude)*.pyc')" \
+  && CHANGED="$(git -C "$ROOT" diff --name-only "$BASE" -- skills lib hooks commands hooks.json .codex-plugin .antigravity-plugin ':(exclude)*.pyc')" \
   && MAIN_VERSION="$(git -C "$ROOT" show "$MAIN_REF:.claude-plugin/plugin.json" | jq -r '.version')" \
   && [[ "$MAIN_VERSION" =~ $SEMVER ]]; then
   COMPARED=1

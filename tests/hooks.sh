@@ -595,6 +595,162 @@ for kind in PROTOLOG REPLAY; do
 done
 cd "$REPO_ROOT" || exit 1
 
+# =====================================================================
+# agy (DOER-33): the same guards through hooks/agy-hook.sh, with agy's payload
+# =====================================================================
+AGY_HOOK="${REPO_ROOT}/hooks/agy-hook.sh"
+AGY_OUT="$TMPDIR_TEST/agy-out.json"
+AGY_IN="$TMPDIR_TEST/agy-in.json"
+
+# agy_payload <cwd> <Cwd or empty> <command> [tool] [toolSummary]
+agy_payload() {
+  jq -nc --arg w "$1" --arg d "$2" --arg c "$3" --arg tool "${4:-run_command}" --arg s "${5:-}" \
+    '{toolCall: {name: $tool, args: ({toolSummary: $s}
+      + (if $d == "" then {} else {Cwd: $d} end)
+      + (if $tool == "manage_task" then {Input: $c} else {CommandLine: $c} end))}, cwd: $w}' > "$AGY_IN"
+}
+# Plain statements only (see the header): the adapter must be a direct child of this script, so
+# that its $PPID is the pid in the marker.
+agy_run() { # agy_run <guard path from the plugin folder>: sets AGY_VERDICT
+  pushd "$REPO_ROOT" > /dev/null || exit 1
+  bash "$AGY_HOOK" "$1" < "$AGY_IN" > "$AGY_OUT" 2>/dev/null
+  popd > /dev/null || exit 1
+  AGY_VERDICT="$(jq -r 'if .decision == "deny" then "deny" elif . == {} then "allow" else "other" end' "$AGY_OUT" 2>/dev/null)"
+}
+agy_case() { # agy_case <allow|deny> <label> <guard>
+  agy_run "./hooks/$3"
+  assert_eq "agy: $2" "$1" "${AGY_VERDICT:-no output}"
+}
+
+DIR="$TMPDIR_TEST/agy-commit"
+new_scratch_repo "$DIR"
+mkdir -p "$DIR/src" "$TMPDIR_TEST/agy-outside"
+G=git-commit-no-verify-guard.sh
+agy_payload "$DIR" "" 'git commit -m x'; agy_case allow "no marker, a plain commit passes" "$G"
+write_marker "$DIR" doer
+agy_payload "$DIR" "" 'git commit -m x'; agy_case deny "a plain commit" "$G"
+agy_payload "$DIR" "" 'cd . && git commit -m x'; agy_case deny "a chained commit" "$G"
+agy_payload "$DIR" "$DIR/src" 'git commit -m x'; agy_case deny "a commit from a subfolder" "$G"
+agy_payload "$DIR" "$TMPDIR_TEST/agy-outside" "cd $DIR && git commit -m x"; agy_case deny "a commit with Cwd outside the repo" "$G"
+agy_payload "$DIR" "" 'git commit -m x' manage_task; agy_case deny "a commit typed into an open shell" "$G"
+agy_payload "$DIR" "" 'git commit -m x' run_command 'runs --no-verify'; agy_case deny "--no-verify only in the summary" "$G"
+agy_payload "$DIR" "" 'git commit --no-verify -m x'; agy_case allow "a commit with --no-verify" "$G"
+printf 'not json, "cwd":"%s"\n' "$DIR" > "$AGY_IN"; agy_case deny "an unreadable payload with a marker" "$G"
+agy_payload "$DIR" "$DIR/nowhere" 'git status'; agy_case deny "a Cwd that does not exist, with a marker" "$G"
+printf '#!/bin/sh\nexit 1\n' > "$TMPDIR_TEST/broken-guard.sh"; chmod +x "$TMPDIR_TEST/broken-guard.sh"
+agy_payload "$DIR" "" 'git status'
+agy_run "$TMPDIR_TEST/broken-guard.sh"; assert_eq "agy: a guard that crashes is a deny with a marker" deny "$AGY_VERDICT"
+# Without jq: a PATH with only what the adapter and a guard call.
+NOJQ="$TMPDIR_TEST/nojq"; mkdir -p "$NOJQ"
+for tool in bash sh git cat sed grep dirname basename head tr env pwd; do
+  ln -sf "$(command -v "$tool")" "$NOJQ/$tool"
+done
+agy_payload "$DIR" "" 'git commit -m x'
+OLD_PATH="$PATH"; PATH="$NOJQ"; hash -r
+pushd "$REPO_ROOT" > /dev/null || exit 1
+bash "$AGY_HOOK" ./hooks/$G < "$AGY_IN" > "$AGY_OUT" 2>/dev/null
+popd > /dev/null || exit 1
+PATH="$OLD_PATH"; hash -r
+assert_eq "agy: no jq is a deny with a marker" deny "$(jq -r .decision "$AGY_OUT" 2>/dev/null)"
+rm -f "$DIR/.doer/wk-session-$$.json"
+agy_run "$TMPDIR_TEST/broken-guard.sh"; assert_eq "agy: a guard that crashes is allowed without a marker" allow "$AGY_VERDICT"
+agy_payload "$DIR" "$DIR/nowhere" 'git status'; agy_case allow "a Cwd that does not exist, without a marker" "$G"
+agy_payload "$DIR" "" 'git commit -m x'
+PATH="$NOJQ"; hash -r
+pushd "$REPO_ROOT" > /dev/null || exit 1
+bash "$AGY_HOOK" ./hooks/$G < "$AGY_IN" > "$AGY_OUT" 2>/dev/null
+popd > /dev/null || exit 1
+PATH="$OLD_PATH"; hash -r
+assert_eq "agy: no jq is allowed without a marker" allow "$(jq -r 'if . == {} then "allow" else "other" end' "$AGY_OUT" 2>/dev/null)"
+
+# Doer started in a module of the repo: the marker is there, not at the top.
+DIR="$TMPDIR_TEST/agy-module"
+new_scratch_repo "$DIR"; mkdir -p "$DIR/app/src"
+write_marker "$DIR/app" doer
+agy_payload "$DIR/app" "" 'git commit -m x'; agy_case deny "a commit in the module Doer was started in" "$G"
+agy_payload "$DIR/app" "src" 'git commit -m x'; agy_case deny "a relative Cwd below it" "$G"
+agy_payload "$DIR/app" "src" 'git status'; agy_case allow "a relative Cwd is not a failure" "$G"
+
+# Protected files and reverts.
+for kind in protolog replay; do
+  tag="$(printf '%s' "$kind" | tr '[:lower:]' '[:upper:]')"
+  DIR="$TMPDIR_TEST/agy-$kind"
+  new_scratch_repo "$DIR"
+  mkdir -p "$DIR/src"
+  printf 'val a = 1\n' > "$DIR/src/Code.kt"
+  git -C "$DIR" add -A; git -C "$DIR" commit -q --no-verify -m base
+  write_marker "$DIR" doer
+  if [ "$kind" = protolog ]; then
+    CLEAN='val a = 1
+println("PROTOLOG - a")'
+    DIRTY='val a = 2
+println("PROTOLOG - a")'
+  else
+    CLEAN='// REPLAY START T1
+// REPLAY-ORIG:val a = 1
+val a = 9
+// REPLAY END T1'
+    DIRTY="val leaked = 2
+$CLEAN"
+  fi
+  printf '%s\n' "$CLEAN" > "$DIR/src/Code.kt"
+  COMMIT="git add -A && git commit --no-verify -m \"[TEMP] $tag X: y. DO NOT MERGE\""
+  agy_payload "$DIR" "" "$COMMIT"; agy_case allow "a clean [TEMP] $tag commit" "$kind-temp-commit-integrity-guard.sh"
+  printf '%s\n' "$DIRTY" > "$DIR/src/Code.kt"
+  agy_payload "$DIR" "" "$COMMIT"; agy_case deny "a [TEMP] $tag commit that also changes real code" "$kind-temp-commit-integrity-guard.sh"
+  if [ "$kind" = protolog ]; then
+    agy_payload "$DIR" "$DIR/src" "$COMMIT"; agy_case deny "the same from a subfolder" "$kind-temp-commit-integrity-guard.sh"
+  fi
+  git -C "$DIR" add -A; git -C "$DIR" commit -q --no-verify -m "[TEMP] $tag X: y. DO NOT MERGE"
+  git -C "$DIR" rev-parse HEAD > "$DIR/$(git -C "$DIR" rev-parse --git-dir)/REVERT_HEAD"
+  agy_payload "$DIR" "" 'git revert --continue'; agy_case deny "git revert --continue on a [TEMP] $tag revert" "$kind-revert-conflict-guard.sh"
+done
+
+# =====================================================================
+# agy (DOER-33): hooks/agy-login.sh, with a fake agy
+# =====================================================================
+AGY_LOGIN="${REPO_ROOT}/hooks/agy-login.sh"
+FAKE="$TMPDIR_TEST/fake-agy"; mkdir -p "$FAKE/bin" "$FAKE/home/.gemini/antigravity-cli"
+cat > "$FAKE/bin/agy" <<'FAKE_AGY'
+#!/bin/sh
+echo "$*" >> "$FAKE_CALLS"
+cat "$FAKE_STATUS"
+exit "$(cat "$FAKE_CODE")"
+FAKE_AGY
+chmod +x "$FAKE/bin/agy"
+export FAKE_CALLS="$FAKE/calls" FAKE_STATUS="$FAKE/status" FAKE_CODE="$FAKE/code"
+ACQUIRE='"/x/lib/helpers/workspace-guard.sh" acquire "T-1" doer'
+
+# login_case <allow|deny> <label> <status text> <exit> <command> [PATH]
+login_case() {
+  printf '%s\n' "$3" > "$FAKE_STATUS"; printf '%s\n' "$4" > "$FAKE_CODE"; : > "$FAKE_CALLS"
+  agy_payload "$FAKE" "" "$5"
+  local verdict
+  HOME="$FAKE/home" PATH="${6:-$FAKE/bin:$PATH}" bash "$AGY_LOGIN" < "$AGY_IN" > "$AGY_OUT" 2>/dev/null
+  verdict="$(jq -r 'if .decision == "deny" then "deny" elif . == {} then "allow" else "other" end' "$AGY_OUT" 2>/dev/null)"
+  assert_eq "agy login: $2" "$1" "${verdict:-no output}"
+}
+OAUTH='Signed in as someone@example.test (Google OAuth).'
+login_case allow "the account login starts a ticket" "$OAUTH" 0 "$ACQUIRE"
+login_case allow "session.sh start too" "$OAUTH" 0 '"/x/lib/helpers/session.sh" start doer'
+login_case deny "a quoted verb on a continued line" 'Not signed in.' 1 '"/x/lib/helpers/workspace-guard.sh" \
+  "acquire" "T-1" doer'
+login_case deny "an API key is refused" 'Signed in via Gemini API key (GEMINI_API_KEY).' 0 "$ACQUIRE"
+login_case deny "not signed in is refused" 'Not signed in.' 1 "$ACQUIRE"
+login_case deny "an unknown status is refused" 'Signed in as someone@example.test (Vertex AI).' 0 "$ACQUIRE"
+assert_eq "agy login: no reason carries the address" "" "$(grep -o 'someone@example.test' "$AGY_OUT")"
+login_case deny "no agy on PATH is refused" "$OAUTH" 0 "$ACQUIRE" "$(dirname "$(command -v jq)"):/usr/bin:/bin"
+printf '{"useG1Credits": true}\n' > "$FAKE/home/.gemini/antigravity-cli/settings.json"
+login_case deny "AI credits after the quota are refused" "$OAUTH" 0 "$ACQUIRE"
+rm "$FAKE/home/.gemini/antigravity-cli/settings.json"
+login_case allow "another command" 'Not signed in.' 1 'git status'
+assert_eq "agy login: another command never calls agy" "" "$(cat "$FAKE_CALLS")"
+login_case allow "setup and jira take no lock" 'Not signed in.' 1 '"/x/lib/helpers/workspace-guard.sh" acquire --no-lock'
+assert_eq "agy login: acquire --no-lock never calls agy" "" "$(cat "$FAKE_CALLS")"
+login_case allow "another project's session.sh" 'Not signed in.' 1 './scripts/session.sh start web'
+unset FAKE_CALLS FAKE_STATUS FAKE_CODE
+cd "$REPO_ROOT" || exit 1
+
 echo
 echo "Results: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]

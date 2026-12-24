@@ -2,6 +2,12 @@
 
 All notable changes to the Doer Work Kit. Follows SemVer. History for 1.x through 6.9.0 is archived at [`docs/CHANGELOG-archive-6x.md`](./docs/CHANGELOG-archive-6x.md).
 
+## 7.44.0
+
+### Added
+
+- **Doer installs in Gemini, through the Antigravity CLI `agy` (DOER-33, part 1 of 2).** `agy plugin install` of this repo works, with the guards of `hooks/` run from `hooks.json`, and a ticket starts only on the account login of agy, never on a key billed by use. `plan` and `usage` use the contract's fallbacks. A session that cannot run `ps` no longer treats the locks of other sessions as dead. Nothing changes for a Claude Code session. The real ticket runs in agy are part 2.
+
 ## 7.43.0
 
 ### Added

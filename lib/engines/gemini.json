@@ -1,0 +1,24 @@
+{
+  "name": "gemini",
+  "command": "agy",
+  "detect": ["ANTIGRAVITY_AGENT"],
+  "models": {"plan": "gemini-4-neon-medium", "execute": "gemini-helium-medium", "light": "gemini-helium-low", "session": "gemini-pro-orchestrator-neon"},
+  "session_env": "ANTIGRAVITY_CONVERSATION_ID",
+  "config_env": "",
+  "config_dir": ".gemini",
+  "root_env": "PLUGIN_ROOT",
+  "process": "agy",
+  "tools": {
+    "subagent": ["invoke_subagent"],
+    "ask": ["ask_question"],
+    "write": ["write_to_file", "replace_file_content", "multi_replace_file_content"]
+  },
+  "guards": "hooks.json",
+  "capabilities": {
+    "subagent": {"how": "Start it with invoke_subagent and pass the model value in Model. If it is refused, use pro for the plan model and flash for the others, or inherit when the session runs on a model of another vendor."},
+    "ask": {"how": "Ask with ask_question, options as text. It ends the turn and adds an Other option by itself."},
+    "models": {"how": "Use the session model, or start with the plan model and resume with agy --conversation <id> --model <execute>. A resumed conversation is a new process: its first message must be the doer or bugfix command with the ticket, or the guards stay off and the login is not checked. Which model wrote the plan is not checked."},
+    "guards": {"how": "agy runs the guard scripts from hooks.json. Run git writes and Doer's helpers outside the command sandbox (BypassSandbox), and never go around a refusal."},
+    "files": {"how": "Doer's folder is two levels above the folder of a SKILL.md; write that path where DOER_ROOT or the plugin root appears. agy loads only the first 24000 bytes of a SKILL.md: read the protologs and replay SKILL.md from disk in full."}
+  }
+}

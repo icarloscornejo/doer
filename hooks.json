@@ -1,0 +1,17 @@
+{
+  "wk-guards": {
+    "PreToolUse": [
+      {
+        "matcher": "run_command|manage_task",
+        "hooks": [
+          {"type": "command", "command": "./hooks/agy-login.sh", "timeout": 60},
+          {"type": "command", "command": "./hooks/agy-hook.sh ./hooks/git-commit-no-verify-guard.sh", "timeout": 60},
+          {"type": "command", "command": "./hooks/agy-hook.sh ./hooks/protolog-temp-commit-integrity-guard.sh", "timeout": 60},
+          {"type": "command", "command": "./hooks/agy-hook.sh ./hooks/protolog-revert-conflict-guard.sh", "timeout": 60},
+          {"type": "command", "command": "./hooks/agy-hook.sh ./hooks/replay-temp-commit-integrity-guard.sh", "timeout": 60},
+          {"type": "command", "command": "./hooks/agy-hook.sh ./hooks/replay-revert-conflict-guard.sh", "timeout": 60}
+        ]
+      }
+    ]
+  }
+}

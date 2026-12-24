@@ -62,7 +62,11 @@ is_live_claude_pid() {
   # Without the engine files nothing is known to be dead: keep the marker.
   ENGINE_ENV="$("$(dirname "${BASH_SOURCE[0]}")/engine.py" env)" || return 0
   eval "$ENGINE_ENV"
-  comm="$(ps -o comm= -p "$pid" 2>/dev/null)"
+  local ps_rc=0
+  comm="$(ps -o comm= -p "$pid" 2>/dev/null)" || ps_rc=$?
+  if [ "$ps_rc" -gt 1 ]; then # ps cannot run (a sandbox): only a pid that does not exist is dead
+    case "$(LC_ALL=C kill -0 "$pid" 2>&1)" in *"No such process"*) return 1 ;; *) return 0 ;; esac
+  fi
   for name in $ENGINE_PROCESSES; do
     case "$comm" in *"$name"*) return 0 ;; esac
   done

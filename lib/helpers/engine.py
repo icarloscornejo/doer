@@ -218,6 +218,7 @@ def env():
         # Empty means no check: who wrote a plan is read from the transcripts.
         "ENGINE_PLAN_MODEL": models.get("plan", "") if "models" in engine["capabilities"]
         and engine.get("transcripts") in READABLE_TRANSCRIPTS else "",
+        "ENGINE_PLAN_MODE": "" if "plan" in engine["capabilities"] else "file",
         # Every engine: a session of one must not take a live marker or lock of another.
         "ENGINE_PROCESSES": " ".join(filter(None, (load(name).get("process") for name in names()))),
         "ENGINE_TOOLS": json.dumps(engine.get("tools", {})),

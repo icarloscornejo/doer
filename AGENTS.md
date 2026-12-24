@@ -54,6 +54,8 @@ doer/
 |  |- replay-temp-commit-integrity-guard.sh, replay-revert-conflict-guard.sh
 |  |- replay-restore.py                # canonical REPLAY block stripper, shared by the guard and cleanup's fallback
 |  |- protolog-restore.py              # canonical PROTOLOG line stripper, same role for the protolog pair
+|  |- agy-hook.sh, agy-login.sh        # agy only, wired in ./hooks.json: runs one guard, checks the login
+|- hooks.json, .antigravity-plugin/    # what agy reads (lib/engines/gemini.json; same version as the others)
 |- lessons/                            # global, cross-project
 |- tests/helpers.sh                    # smoke tests for lib/helpers/*
 |- tests/hooks.sh                      # smoke tests for the PreToolUse guards + hooks/*-restore.py

@@ -18,6 +18,7 @@ eg() {
   while [ "$1" != "--" ]; do vars+=("$1"); shift; done
   shift
   env -u WK_ENGINE -u CLAUDECODE -u CLAUDE_CODE_SESSION_ID -u CLAUDE_CONFIG_DIR -u DEMO_SESSION \
+    -u ANTIGRAVITY_AGENT -u ANTIGRAVITY_CONVERSATION_ID \
     ${vars[@]+"${vars[@]}"} "$@" 2>&1
 }
 
@@ -173,3 +174,99 @@ mkdir -p "$EG_ROOT/plan/.doer/tickets/CX-1"
 echo '{}' > "$EG_ROOT/plan/.doer/tickets/CX-1/metadata.json"
 (cd "$EG_ROOT/plan" && git init -q . && eg CODEX_THREAD_ID=t1 -- "$REPO_ROOT/lib/helpers/stage-checks.sh" plan-model CX-1 >/dev/null)
 assert_eq "plan gate: in Codex nobody's transcript is asked for" "0" "$?"
+
+# --- Gemini (DOER-33). ---
+assert_eq "engine file: gemini.json plans and executes with two different models" "gemini agy yes" \
+  "$(jq -r '"\(.name) \(.command) \(if .models.plan != .models.execute and (.models.plan | length) > 0 then "yes" else "no" end)"' "$REPO_ROOT/lib/engines/gemini.json" 2>/dev/null)"
+assert_eq "manifest: agy finds a plugin named wk" "wk" \
+  "$(jq -r .name "$REPO_ROOT/.antigravity-plugin/plugin.json" 2>/dev/null)"
+assert_eq "detection: an agy session is gemini" "gemini" "$(eg ANTIGRAVITY_AGENT=1 -- "$EG_PY" name)"
+EG_OUT="$(eg ANTIGRAVITY_AGENT=1 ANTIGRAVITY_CONVERSATION_ID=c1 -- "$EG_PY" env)"
+assert_eq "env: agy has no plan author check, plans in a file and lives in .gemini" "gemini|c1||file|.gemini" \
+  "$(eval "$EG_OUT"; printf '%s|%s|%s|%s|%s' "$ENGINE_NAME" "$ENGINE_SESSION_ID" "$ENGINE_PLAN_MODEL" "$ENGINE_PLAN_MODE" "${ENGINE_CONFIG_DIR##*/}")"
+assert_eq "env: Claude Code keeps its plan mode" "" \
+  "$(eval "$(eg CLAUDE_CODE_SESSION_ID=s -- "$EG_PY" env)"; printf '%s' "${ENGINE_PLAN_MODE-unset}")"
+EG_OUT="$(eg ANTIGRAVITY_AGENT=1 -- "$EG_PY" guide)"
+assert_eq "guide gemini: exit 0, models are printed, plan and usage are fallbacks" "0 yes yes yes" \
+  "$? $(printf '%s\n' "$EG_OUT" | grep -q '^model "plan" = gemini-' && echo yes) $(printf '%s\n' "$EG_OUT" | grep -q '^plan: FALLBACK' && echo yes) $(printf '%s\n' "$EG_OUT" | grep -q '^usage: FALLBACK' && echo yes)"
+
+EG_OUT="$(eg -- "$REPO_ROOT/lib/helpers/engine-check" gemini)"
+assert_eq "engine-check gemini: exit 0, only plan and usage use the fallback" "0 plan usage " \
+  "$? $(printf '%s\n' "$EG_OUT" | awk -F: '/meets with the fallback/ {printf "%s ", $1}')"
+EG_README="$(awk '/^## Gemini/{g=1;next} g&&/^## /{exit} g' "$REPO_ROOT/README.md")"
+assert_eq "README: the Gemini section has the install command and names each fallback" "yes yes yes" \
+  "$(printf '%s' "$EG_README" | grep -qF 'agy plugin install https://github.com/icarloscornejo/doer.git' && echo yes) $(printf '%s' "$EG_README" | grep -qF '`plan`' && echo yes) $(printf '%s' "$EG_README" | grep -qF '`usage`' && echo yes)"
+mkdir -p "$EG_ROOT/gem"
+cp -R "$REPO_ROOT/skills" "$REPO_ROOT/lib" "$REPO_ROOT/hooks" "$EG_ROOT/gem/"
+jq '(.. | objects | select(has("hooks") and has("matcher")) | .hooks) |= map(select(.command | contains("replay-revert") | not))' \
+  "$REPO_ROOT/hooks.json" > "$EG_ROOT/gem/hooks.json" 2>/dev/null
+EG_OUT="$(eg -- "$EG_ROOT/gem/lib/helpers/engine-check" gemini)"
+assert_eq "engine-check gemini: a guard left out of hooks.json is missing" "yes" \
+  "$(printf '%s\n' "$EG_OUT" | grep -q '^guards: missing .*replay-revert' && echo yes)"
+
+# agy itself, against a home of its own. Skipped, and never counted as passed, without agy.
+if command -v agy >/dev/null 2>&1; then
+  EG_PLUGIN="$EG_ROOT/plugin"; EG_HOME="$EG_ROOT/home"
+  mkdir -p "$EG_PLUGIN" "$EG_HOME"
+  (cd "$REPO_ROOT" && git ls-files -z --cached --others --exclude-standard | xargs -0 tar -cf - 2>/dev/null) | tar -xf - -C "$EG_PLUGIN"
+  HOME="$EG_HOME" agy plugin validate "$EG_PLUGIN" >/dev/null 2>&1
+  assert_eq "agy plugin validate passes on the repo" "0" "$?"
+  HOME="$EG_HOME" agy plugin install "$EG_PLUGIN" >/dev/null 2>&1 && HOME="$EG_HOME" agy plugin install "$EG_PLUGIN" >/dev/null 2>&1
+  eg_install_rc=$?
+  EG_INSTALLED="$EG_HOME/.gemini/config/plugins/wk"
+  assert_eq "agy install and reinstall put the skills and hooks in place and touch no Claude folder" "0 7 yes no" \
+    "$eg_install_rc $(ls -d "$EG_INSTALLED"/skills/*/ 2>/dev/null | wc -l | tr -d ' ') $([ -f "$EG_INSTALLED/hooks.json" ] && echo yes) $([ -e "$EG_HOME/.claude" ] && echo yes || echo no)"
+else
+  echo "SKIP  agy is not installed: validate and install were not checked"
+fi
+
+mkdir -p "$EG_ROOT/plan"
+(
+  cd "$EG_ROOT/plan" && git init -q . && mkdir -p .doer/tickets/GM-1 .doer/tickets/GM-2
+  printf '{"ticket_id":"GM-1"}\n' > .doer/tickets/GM-1/metadata.json
+  printf '{"ticket_id":"GM-2"}\n' > .doer/tickets/GM-2/bugfix.json
+)
+gm() { (cd "$EG_ROOT/plan" && eg WK_PREFERENCES_FILE="$EG_ROOT/plan/prefs.json" "$@"); }
+assert_eq "options in agy without run rules: a plan file, any author" "file any" \
+  "$(gm ANTIGRAVITY_AGENT=1 -- "$REPO_ROOT/lib/helpers/stage-checks.sh" options GM-1 | jq -r '"\(.plan_mode) \(.plan_model)"')"
+assert_eq "options in Claude Code without run rules: unchanged" "native opus" \
+  "$(gm CLAUDECODE=1 -- "$REPO_ROOT/lib/helpers/stage-checks.sh" options GM-1 | jq -r '"\(.plan_mode) \(.plan_model)"')"
+for gm_id in GM-1 GM-2; do
+  printf -- '- plan_mode: native\n' > "$EG_ROOT/plan/.doer/tickets/$gm_id/run-rules.md"
+  EG_OUT="$(gm ANTIGRAVITY_AGENT=1 -- "$REPO_ROOT/lib/helpers/stage-checks.sh" plan-model "$gm_id")"
+  gm_none=$?
+  echo draft > "$EG_ROOT/plan/.doer/tickets/$gm_id/plan-draft.md"
+  gm ANTIGRAVITY_AGENT=1 -- "$REPO_ROOT/lib/helpers/stage-checks.sh" plan-model "$gm_id" >/dev/null
+  gm_draft=$?
+  echo plan > "$EG_ROOT/plan/.doer/tickets/$gm_id/plan.md"
+  gm ANTIGRAVITY_AGENT=1 -- "$REPO_ROOT/lib/helpers/stage-checks.sh" plan-model "$gm_id" >/dev/null
+  gm_plan=$?
+  assert_eq "native plan mode in agy ($gm_id): no plan and a draft exit 1 with the file path, an approved plan 0" "1 yes 1 0" \
+    "$gm_none $(printf '%s' "$EG_OUT" | grep -q 'plan-draft.md' && echo yes) $gm_draft $gm_plan"
+done
+
+# ps that cannot run (a sandbox) says nothing about a pid: kill -0 decides.
+mkdir -p "$EG_ROOT/nops" "$EG_ROOT/nopsbin"
+printf '#!/bin/sh\nexit 126\n' > "$EG_ROOT/nopsbin/ps"; chmod +x "$EG_ROOT/nopsbin/ps"
+sleep 30 & EG_LIVE=$!
+sh -c : & EG_DEAD=$!; wait "$EG_DEAD"
+(
+  cd "$EG_ROOT/nops" && git init -q . && mkdir -p .doer/tickets/EG-2 .doer/tickets/EG-3
+  for pair in "EG-2 $EG_LIVE" "EG-3 $EG_DEAD"; do
+    set -- $pair
+    printf '{"pid": %d, "host": "%s", "touched_at": %d}\n' "$2" "$(hostname)" "$(date +%s)" > ".doer/tickets/$1/lock.json"
+    PATH="$EG_ROOT/nopsbin:$PATH" "$REPO_ROOT/lib/helpers/workspace-guard.sh" acquire "$1" doer >/dev/null 2>&1
+    echo "$?" > "$1.rc"
+  done
+  for pid in "$EG_LIVE" "$EG_DEAD"; do
+    printf '{"pid": %d, "host": "%s"}\n' "$pid" "$(hostname)" > ".doer/wk-session-$pid.json"
+  done
+  PATH="$EG_ROOT/nopsbin:$PATH" "$REPO_ROOT/lib/helpers/session.sh" start doer >/dev/null 2>&1
+  [ -f ".doer/wk-session-$EG_LIVE.json" ] && echo live > markers
+  [ -f ".doer/wk-session-$EG_DEAD.json" ] || echo gone >> markers
+)
+kill "$EG_LIVE" 2>/dev/null
+assert_eq "lock without ps: a live pid keeps its lock, a dead one is taken over" "1 0" \
+  "$(cat "$EG_ROOT/nops/EG-2.rc") $(cat "$EG_ROOT/nops/EG-3.rc")"
+assert_eq "marker without ps: a live pid keeps its marker, a dead one loses it" "live gone " \
+  "$(tr '\n' ' ' < "$EG_ROOT/nops/markers")"

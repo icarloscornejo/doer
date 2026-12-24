@@ -392,7 +392,7 @@ options_run() {
   [ "$(rule_value pre_review_is_gate)" != true ] || is_gate=true
   local plan_mode lines lessons no_pr
   no_pr="$(jq -r '.no_pr == true' "$TARGET")"
-  plan_mode="$(rule_value plan_mode)"
+  plan_mode="$(plan_mode_rule)" || return 2
   case "$plan_mode" in
     native|file) ;;
     *) [ -z "$plan_mode" ] || echo "stage-checks.sh options: warning: unknown plan_mode '$plan_mode'" >&2
@@ -420,6 +420,14 @@ options_run() {
       device_tester_shadow: $shadow, unattended: $unattended, plan_model: $planner}'
 }
 
+# The run rule plan_mode, or file when the engine has no plan mode.
+plan_mode_rule() {
+  local ENGINE_ENV ENGINE_PLAN_MODE
+  ENGINE_ENV="$("$HERE/engine.py" env)" || return 2
+  eval "$ENGINE_ENV"
+  if [ "$ENGINE_PLAN_MODE" = file ]; then echo file; else rule_value plan_mode; fi
+}
+
 # The run rule plan_model, lower case: the model that must write the plan, or any.
 plan_model_rule() {
   local wanted
@@ -440,9 +448,14 @@ plan_model_run() {
   need_ticket || return 2
   local wanted rule mode plan model rc=0 how=(native)
   wanted="$(plan_model_rule)" || return 2
-  rule="$(rule_value plan_mode)"
-  [ "$wanted" != any ] || [ "$rule" = native ] || return 0
+  rule="$(plan_mode_rule)" || return 2
   plan="./.doer/tickets/${TICKET_ID}/plan.md"
+  # The native path of the skills reads exit 0 as "a plan is already approved".
+  if [ "$rule" = file ] && [ "$(rule_value plan_mode)" = native ] && [ ! -f "$plan" ]; then
+    echo "stage-checks.sh plan-model: no plan mode here: the planning model writes plan-draft.md in the ticket folder, run the crosscheck on it, and save it unchanged as plan.md only after the approval" >&2
+    return 1
+  fi
+  [ "$wanted" != any ] || [ "$rule" = native ] || return 0
   if [ "$rule" = native ]; then
     how=(native "$plan")
   elif [ -n "$FILE_FLAG" ]; then

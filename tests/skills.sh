@@ -826,7 +826,7 @@ else
 fi
 
 vc_release() { # vc_release <version>: writes it in every file that carries it, in the current directory
-  printf '{\n  "version": "%s"\n}\n' "$1" | tee .codex-plugin/plugin.json > .claude-plugin/plugin.json
+  printf '{\n  "version": "%s"\n}\n' "$1" | tee .codex-plugin/plugin.json .antigravity-plugin/plugin.json > .claude-plugin/plugin.json
   printf -- '---\nversion: %s\n---\n' "$1" | tee skills/doer/SKILL.md > skills/bugfix/SKILL.md
   printf 'Plugin version %s. MIT licensed.\n' "$1" > README.md
   printf '# Changelog\n\n## %s\n\n- Entry.\n' "$1" > CHANGELOG.md
@@ -840,7 +840,7 @@ vc_case() {
   tmp="$(mktemp -d)"
   out="$(
     cd "$tmp" && git init -q -b main . && git config user.email t@example.test && git config user.name t \
-      && mkdir -p .claude-plugin .codex-plugin skills/doer skills/bugfix lib hooks tests docs && vc_release 1.2.3 \
+      && mkdir -p .claude-plugin .codex-plugin .antigravity-plugin skills/doer skills/bugfix lib hooks tests docs && vc_release 1.2.3 \
       && echo base > lib/tool.sh && vc_commit base \
       && git update-ref refs/remotes/origin/main HEAD && git checkout -q -b work \
       && eval "$commands" && bash "$VERSION_CHECKER" "$tmp" 2>&1
@@ -855,7 +855,7 @@ vc_case() {
   rm -rf "$tmp"
 }
 
-VC_TODO='the next version is 1.3.0 (or 1.2.4 if it only fixes something), write it in: .claude-plugin/plugin.json .codex-plugin/plugin.json skills/doer/SKILL.md skills/bugfix/SKILL.md README.md CHANGELOG.md'
+VC_TODO='the next version is 1.3.0 (or 1.2.4 if it only fixes something), write it in: .claude-plugin/plugin.json .codex-plugin/plugin.json .antigravity-plugin/plugin.json skills/doer/SKILL.md skills/bugfix/SKILL.md README.md CHANGELOG.md'
 vc_case "a tree equal to origin/main passes" 0 "0 failed" ':'
 for shipped_dir in skills lib hooks commands; do
   vc_case "a change in $shipped_dir with the version of main fails and says what to do" 1 "of origin/main: $VC_TODO" \
@@ -865,6 +865,10 @@ vc_case "a change only in the Codex manifest needs a new version" 1 "changed: .c
   'printf "{\n  \"version\": \"1.2.3\",\n  \"name\": \"x\"\n}\n" > .codex-plugin/plugin.json && vc_commit change'
 vc_case "another version in the Codex manifest fails and names it" 1 "FAIL  .codex-plugin/plugin.json does not have version 1.3.0" \
   'vc_release 1.3.0 && printf "{\"version\": \"1.2.3\"}\n" > .codex-plugin/plugin.json && vc_commit change'
+for shipped_path in hooks.json .antigravity-plugin/plugin.json; do
+  vc_case "a change in $shipped_path with the version of main fails" 1 "of origin/main: $VC_TODO" \
+    "mkdir -p \$(dirname $shipped_path) && echo new > $shipped_path && vc_commit change"
+done
 vc_case "an uncommitted change counts" 1 "changed: lib/tool.sh" 'echo edit > lib/tool.sh'
 vc_case "a change with a higher version in every file passes" 0 "0 failed" \
   'echo edit > lib/tool.sh && vc_release 1.10.0 && vc_commit change'
