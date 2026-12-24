@@ -90,10 +90,16 @@ case "$CMD" in
       if [ "$LOCK_PID" != "$PPID" ] || [ "$LOCK_HOST" != "$(hostname)" ]; then
         ALIVE=1
         if [ -n "$LOCK_PID" ] && [ "$LOCK_HOST" = "$(hostname)" ]; then
-          case "$(ps -o comm= -p "$LOCK_PID" 2>/dev/null)" in
-            *claude*) ;;   # recorded pid is alive and still a claude process
-            *) ALIVE=0 ;;  # gone, or recycled into an unrelated process
-          esac
+          # Alive only when the recorded pid is still a process of some engine; without the
+          # engine files nothing is known to be dead, so the lock stays.
+          if ENGINE_ENV="$("$HERE/engine.py" env)"; then
+            eval "$ENGINE_ENV"
+            ALIVE=0
+            COMM="$(ps -o comm= -p "$LOCK_PID" 2>/dev/null)" || COMM="" # ps exits 1 for a dead pid
+            for name in $ENGINE_PROCESSES; do
+              case "$COMM" in *"$name"*) ALIVE=1 ;; esac
+            done
+          fi
         fi
         if [ "$ALIVE" -eq 1 ] && [ "$AGE" -lt 1800 ]; then
           echo "LOCKED: another session touched ${TICKET_ID} ${AGE}s ago and its process is still alive (or is on another host, where liveness can't be checked). Close it or wait for the lock to expire (30 min)."

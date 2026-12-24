@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+# engine-check <engine>: does this engine meet the contract (lib/engine-contract.md).
+exec python3 -B "$(dirname "$0")/engine.py" check "$@"

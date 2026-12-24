@@ -2,7 +2,7 @@
 """wk plugin: the nightly dream, runner half (DOER-8b). Python 3.9+ stdlib only. See docs/dream.md.
 
 Reads one local day of the personal instance (transcripts, and Doer tickets closed that day), has
-`claude -p` tag problems in a closed vocabulary (no tools, stdin only), and hands the validated
+headless claude tag problems in a closed vocabulary (no tools, stdin only), and hands the validated
 tallies and statuses to dream_state.py, which publishes branch dream/<date>.
 
 Usage: dream.py [--date YYYY-MM-DD] [--repo PATH] [--analyzer-model M] [--organizer-model M]
@@ -16,7 +16,8 @@ sys.dont_write_bytecode = True  # a first run must not leave a __pycache__ behin
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import dream_state as ds  # noqa: E402
 import dream_intake as di  # noqa: E402
-
+import engine as eng  # noqa: E402
+CLAUDE = eng.load("claude")  # by name: the runner starts that program itself, whatever session runs it
 MARKER = "DOER-DREAM-INPUT"
 STAGE_STATUSES = {"pending", "in_progress", "complete", "skipped", "imported"}
 LOOP_OUTCOMES = {"converged", "accepted_with_residuals"}
@@ -226,10 +227,10 @@ def find_claude():
 
 
 def call_claude(binary, model, effort, role, instructions, data, home, tmp, timeout, stats, costs):
-    """One claude -p call; returns the result text, or None when the envelope is fine but the result is not text."""
+    """One headless claude call; returns the result text, or None when the envelope is fine but the result is not text."""
     prompt = "%s\nROLE: %s\n%s\nINPUT:\n%s\n" % (MARKER, role, instructions, data)
     env = {"PATH": os.environ.get("PATH") or "/usr/bin:/bin", "HOME": os.environ.get("HOME") or home,
-           "TMPDIR": tmp, "LANG": os.environ.get("LANG") or "C.UTF-8", "CLAUDE_CONFIG_DIR": home}
+           "TMPDIR": tmp, "LANG": os.environ.get("LANG") or "C.UTF-8", CLAUDE["config_env"]: home}
     command = [binary, "-p", "--safe-mode", "--model", model, "--effort", effort, "--output-format", "json",
                "--no-session-persistence", "--tools", "", "--permission-mode", "dontAsk"]
     stats["calls"] += 1
@@ -272,8 +273,8 @@ def main(argv):
     parser = argparse.ArgumentParser(prog="dream.py", description="Nightly dream for Doer, runner half.")
     parser.add_argument("--date")
     parser.add_argument("--repo")
-    parser.add_argument("--analyzer-model", default="haiku")
-    parser.add_argument("--organizer-model", default="sonnet")
+    parser.add_argument("--analyzer-model", default=CLAUDE["models"]["light"])
+    parser.add_argument("--organizer-model", default=CLAUDE["models"]["execute"])
     parser.add_argument("--effort", default="low")
     parser.add_argument("--max-calls", type=int, default=30)
     parser.add_argument("--dry-run", action="store_true")

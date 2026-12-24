@@ -27,6 +27,11 @@ git-excluded), because different repos can point at different Jira instances.
 The token itself is never stored anywhere; only the name of the env var that
 holds it.
 
+The engine (the program that runs the model) is detected from the session.
+`WK_ENGINE=<name>` forces one, and `lib/helpers/engine-check <name>` says
+whether it meets the contract (`lib/engine-contract.md`). Only Claude Code
+exists today, so there is nothing to set.
+
 To update the plugin: `/plugins` panel, `wk`, Update now; or
 `claude plugin update wk@wk` and restart Claude Code.
 

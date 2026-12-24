@@ -61,8 +61,21 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 SCOPE_TEXT="whole sessions; may include non-ticket work in them"
 STATUSLINE_DIR="${COST_STATUSLINE_CACHE_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/claude-statusline}"
 MULTI_DIR="${COST_MULTI_INSTANCE_DIR:-$HOME/Library/Application Support/ai-multi-instance}"
-PROJECTS_DIR="${COST_PROJECTS_DIR:-${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects}"
-RATES_FILE="${COST_RATES_FILE:-$HERE/../cost-rates.json}"
+ENGINE_LOADED=""
+
+# load_engine: the session id, config folder, rate table and tool names of the engine. Only sample,
+# enter and record need them: the other commands must work whatever the engine (stage-checks.sh
+# pastes epoch-def into jq). On failure the reason is left in ENGINE_ERROR.
+load_engine() {
+  [ -z "$ENGINE_LOADED" ] || return 0
+  local out
+  # Only stdout is evaluated: a warning on stderr must never run as shell.
+  out="$("$HERE/engine.py" env 2>/dev/null)" || { ENGINE_ERROR="$("$HERE/engine.py" env 2>&1 >/dev/null)"; return 1; }
+  eval "$out"
+  ENGINE_LOADED=1
+  PROJECTS_DIR="${COST_PROJECTS_DIR:-$ENGINE_CONFIG_DIR/projects}"
+  RATES_FILE="${COST_RATES_FILE:-$ENGINE_RATES_FILE}"
+}
 
 command -v jq >/dev/null 2>&1 || { echo "cost.sh requires jq" >&2; exit 0; }
 
@@ -97,7 +110,7 @@ TRANSCRIPT_EVENTS='def amount: if type == "number" then . else 0 end;
 | [$lines[] | select(.type == "user" or .type == "assistant")] as $talk
 # A subagent launch is measured by its own file; a question to the dev is waiting, not a tool.
 | ([$talk[] | select(.type == "assistant") | .timestamp as $at | (.message.blocks // [])[]
-    | select(.type == "tool_use" and (.id | type) == "string" and (.name as $name | ["Agent", "Task", "AskUserQuestion", "ExitPlanMode"] | any(.[]; . == $name) | not))
+    | select(.type == "tool_use" and (.id | type) == "string" and (.name as $name | ($tools.subagent + $tools.ask + [$tools.plan_exit]) | any(.[]; . == $name) | not))
     | {key: .id, value: $at}] | from_entries) as $calls
 | [$talk[] | .timestamp as $at | ($under_subagents or .isSidechain == true) as $side | (.message.blocks // [])[] | . + {at: $at, side: $side}] as $plan_blocks
 | [$plan_blocks[] | select(.type == "tool_result" and .is_error == true) | .tool_use_id] as $failed
@@ -124,17 +137,17 @@ TRANSCRIPT_EVENTS='def amount: if type == "number" then . else 0 end;
          ts: $boundary.timestamp, pre: ($boundary.compactMetadata.preTokens | amount), post: ($boundary.compactMetadata.postTokens | amount),
          model: $previous.value.message.model, prev_ts: $previous.value.timestamp,
          prev_1h: ($previous.value.message.usage.cache_creation | if type == "object" then (.ephemeral_1h_input_tokens | amount) else 0 end)}],
-   # From the result of EnterPlanMode to the approved ExitPlanMode.
+   # From the result of entering plan mode to the approved exit.
    # shortcut: a planning pass that was never approved is not counted; count open spans when that cost matters.
    plan_spans: (reduce ($plan_blocks[] | select(.side | not)) as $block ({names: {}, from: null, spans: []};
-      if $block.type == "tool_use" and ($block.id | type) == "string" and ($block.name == "EnterPlanMode" or $block.name == "ExitPlanMode") then .names[$block.id] = $block.name
+      if $block.type == "tool_use" and ($block.id | type) == "string" and ($block.name == $tools.plan_enter or $block.name == $tools.plan_exit) then .names[$block.id] = $block.name
       elif $block.type == "tool_result" and $block.is_error != true and ($block.tool_use_id | type) == "string" then
         .names[$block.tool_use_id] as $name
-        | if $name == "EnterPlanMode" then .from = $block.at
-          elif $name == "ExitPlanMode" and .from != null then .spans += [[.from, $block.at]] | .from = null
+        | if $name == $tools.plan_enter then .from = $block.at
+          elif $name == $tools.plan_exit and .from != null then .spans += [[.from, $block.at]] | .from = null
           else . end
       else . end) | .spans),
-   plan_writes: [$plan_blocks[] | select(.side and .type == "tool_use" and (.name == "Write" or .name == "Edit" or .name == "MultiEdit")
+   plan_writes: [$plan_blocks[] | select(.side and .type == "tool_use" and (.name as $name | $tools.write | any(.[]; . == $name))
       and (.file | type) == "string" and (.file | endswith($plan_path))) | select(.id as $id | any($failed[]; . == $id) | not) | .at],
    ticks: [$talk[].timestamp],
    # From the line before each answer, in the same thread, to the answer.
@@ -427,7 +440,7 @@ CROSSCHECK_PROGRAM='($doc[0].created_at | epoch) as $from | ($doc[0].completed_a
 # add_crosscheck <record>: the record, with crosscheck_usd when audits cost something.
 add_crosscheck() {
   local metrics top
-  metrics="${COST_CROSSCHECK_METRICS:-${CLAUDE_CONFIG_DIR:-$HOME/.claude}/plan-mode-crosscheck/metrics.jsonl}"
+  metrics="${COST_CROSSCHECK_METRICS:-$ENGINE_CONFIG_DIR/plan-mode-crosscheck/metrics.jsonl}"
   top="$(git rev-parse --show-toplevel 2>/dev/null)"
   if [ -n "$top" ] && [ -f "$metrics" ]; then
     printf '%s' "$1" | jq -c --arg repo "$(basename "$top")" --rawfile lines "$metrics" --slurpfile doc "$TARGET" \
@@ -687,7 +700,8 @@ fresh_cost() {
 }
 
 cmd_sample() {
-  local sid="${CLAUDE_CODE_SESSION_ID:-}" usd
+  local sid="" usd
+  ! load_engine || sid="$ENGINE_SESSION_ID"
   usd="$(fresh_cost "$sid")"
   jq -nc --arg id "$sid" --arg ts "$(now_iso)" --argjson usd "${usd:-null}" "$SAMPLE_OBJECT"
 }
@@ -706,7 +720,9 @@ parse_ticket_args() {
 }
 
 cmd_enter() {
-  local sid="${CLAUDE_CODE_SESSION_ID:-}" state
+  local sid state
+  load_engine || return 0
+  sid="$ENGINE_SESSION_ID"
   [ $# -ge 1 ] && [ -n "$sid" ] || return 0
   parse_ticket_args "$@"
   if [ -f "$TARGET" ]; then
@@ -724,7 +740,7 @@ record_inner() {
   [ $# -ge 1 ] || { cmd_unknown "no ticket id given"; return 0; }
   parse_ticket_args "$@"
   [ -f "$TARGET" ] || { cmd_unknown "ticket file not found: $TARGET"; return 0; }
-  local sid="${CLAUDE_CODE_SESSION_ID:-}" sample="null" merge_def id file rates_json found paths
+  local sid="$ENGINE_SESSION_ID" sample="null" merge_def id file rates_json found paths
   [ -z "$sid" ] || sample="$(cmd_sample)"
   merge_def="$("$HERE/metadata.sh" cost-merge-def)"
   # An unreadable rate table is passed as null: the program then answers unknown with that reason.
@@ -746,7 +762,7 @@ record_inner() {
       # Subagent files start from an empty context, so their lines are sidechain even without the flag.
       case "$file" in */subagents/*) under_subagents=true ;; *) under_subagents=false ;; esac
       # No leading slash, so a relative write of plan.md matches too.
-      jq -cRs --argjson under_subagents "$under_subagents" --arg plan_path ".doer/tickets/$TICKET/plan.md" "$TRANSCRIPT_EVENTS" "$file" >> "$WORK/files.jsonl" 2>/dev/null || true
+      jq -cRs --argjson under_subagents "$under_subagents" --arg plan_path ".doer/tickets/$TICKET/plan.md" --argjson tools "$ENGINE_TOOLS" "$TRANSCRIPT_EVENTS" "$file" >> "$WORK/files.jsonl" 2>/dev/null || true
     done
     if [ "$found" -eq 1 ]; then
       jq -cs --arg sid "$id" "$TRANSCRIPT_SESSION" "$WORK/files.jsonl" --args "${paths[@]}"
@@ -764,6 +780,7 @@ record_inner() {
 
 cmd_record() {
   local output cause
+  load_engine || { cmd_unknown "cost.sh record failed: $ENGINE_ERROR"; return 0; }
   WORK="$(mktemp -d)" || { cmd_unknown 'cost.sh record failed: mktemp'; return 0; }
   output="$(record_inner "$@" 2>"$WORK/error.txt")"
   if [ "$(printf '%s' "$output" | jq -s "$ONE_OBJECT" 2>/dev/null)" = "true" ]; then

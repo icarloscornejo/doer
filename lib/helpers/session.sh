@@ -8,7 +8,7 @@
 # Every PreToolUse guard shipped by this plugin (git-commit-no-verify-guard.sh,
 # protolog-temp-commit-integrity-guard.sh, protolog-revert-conflict-guard.sh,
 # replay-temp-commit-integrity-guard.sh, replay-revert-conflict-guard.sh)
-# checks for a live marker before doing anything else, so a normal Claude Code
+# checks for a live marker before doing anything else, so a normal agent
 # session with the plugin installed but no wk skill running is never affected.
 # $PPID is the long-lived claude process for the session (same pid the hook
 # sees as its own $PPID, since the hook runs as a child of the same process
@@ -58,10 +58,15 @@ ensure_exclude() {
 is_live_claude_pid() {
   local pid="$1" host="$2"
   [ "$host" = "$(hostname)" ] || return 1
-  case "$(ps -o comm= -p "$pid" 2>/dev/null)" in
-    *claude*) return 0 ;;
-    *) return 1 ;;
-  esac
+  local comm name ENGINE_ENV ENGINE_PROCESSES
+  # Without the engine files nothing is known to be dead: keep the marker.
+  ENGINE_ENV="$("$(dirname "${BASH_SOURCE[0]}")/engine.py" env)" || return 0
+  eval "$ENGINE_ENV"
+  comm="$(ps -o comm= -p "$pid" 2>/dev/null)"
+  for name in $ENGINE_PROCESSES; do
+    case "$comm" in *"$name"*) return 0 ;; esac
+  done
+  return 1
 }
 
 prune_dead_markers() {

@@ -5,6 +5,10 @@
 import argparse, hashlib, io, json, os, re, shutil, signal, subprocess, sys, tarfile, tempfile, time
 from pathlib import Path
 
+sys.dont_write_bytecode = True  # a first run must not leave a __pycache__ behind
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import engine as eng  # noqa: E402
+
 ROOT = Path(__file__).resolve().parents[2]
 ALLOWED_REPOS = ("doer", "plan-mode-crosscheck", "claude-multi-instance", "Claude-Status-Line", "icarloscornejo.com")
 # repo -> (suites run when present at the accepted commit, tools they need)
@@ -40,7 +44,7 @@ def git(repo, *args, ok=(0,)):
 
 
 def home_dir():
-    config = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude")
+    config = Path(eng.config_dir(eng.current()))
     return Path(os.environ.get("DOER_REGRESSION_HOME") or config / "wk" / "regression")
 
 
@@ -89,7 +93,7 @@ def make_repo(dest):
 
 
 def clean_env(agent, extra=None, home=None):
-    keep = ["PATH", "LANG", "TERM", "HOME"] + (["CLAUDE_CONFIG_DIR"] if agent else [])
+    keep = ["PATH", "LANG", "TERM", "HOME"] + ([eng.current()["config_env"]] if agent else [])
     env = {key: os.environ[key] for key in keep if key in os.environ}
     env.update(WK_GH_BIN="/nonexistent/gh-disabled", GIT_CONFIG_GLOBAL="/dev/null", GIT_CONFIG_NOSYSTEM="1")
     env.update({"HOME": home} if home else {}, **(extra or {}))

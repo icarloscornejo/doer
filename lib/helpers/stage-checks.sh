@@ -24,7 +24,7 @@ Commands:
 
   plan-model <TICKET-ID>
       Which model wrote the plan, from the session transcripts, against the run rule plan_model
-      (default opus; "any" skips). Records .plan_model and prints {"plan_model": "<model id>"}.
+      (default the engine's planning model; "any" skips). Records .plan_model and prints {"plan_model": "<model id>"}.
       Exit 0, 1 another model wrote it, 2 a transcript cannot be read. Uses bugfix.json when there.
       With the run rule line "plan_mode: native" it also keeps the approved plan in plan.md, and
       exit 1 before planning means there is no approved plan yet.
@@ -406,7 +406,7 @@ options_run() {
   lessons=ask
   [ "$(rule_value lessons)" != skip ] || lessons=skip
   local tester tester_config shadow unattended planner
-  planner="$(plan_model_rule)"
+  planner="$(plan_model_rule)" || return 2
   tester="$(option_value device_tester)"
   tester_config="$(option_value device_tester_app_config)"
   shadow=false; [ "$(option_value device_tester_shadow)" != true ] || shadow=true
@@ -424,7 +424,13 @@ options_run() {
 plan_model_rule() {
   local wanted
   wanted="$(rule_value plan_model | tr '[:upper:]' '[:lower:]')"
-  printf '%s\n' "${wanted:-opus}"
+  if [ -z "$wanted" ]; then
+    local ENGINE_ENV ENGINE_PLAN_MODEL
+    ENGINE_ENV="$("$HERE/engine.py" env)" || return 2
+    eval "$ENGINE_ENV"
+    wanted="${ENGINE_PLAN_MODEL:-any}"
+  fi
+  printf '%s\n' "$wanted"
 }
 
 # plan_model_run: the plan was written by plan_model (plan-model.py reads the transcripts). Doer
@@ -433,7 +439,7 @@ plan_model_rule() {
 plan_model_run() {
   need_ticket || return 2
   local wanted rule mode plan model rc=0 how=(native)
-  wanted="$(plan_model_rule)"
+  wanted="$(plan_model_rule)" || return 2
   rule="$(rule_value plan_mode)"
   [ "$wanted" != any ] || [ "$rule" = native ] || return 0
   plan="./.doer/tickets/${TICKET_ID}/plan.md"

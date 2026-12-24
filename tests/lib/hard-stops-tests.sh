@@ -455,7 +455,7 @@ mkdir -p "$HS_ROOT/plug/7.9.0/lessons" "$HS_ROOT/plug/7.10.0/lessons"
 echo 'older' > "$HS_ROOT/plug/7.9.0/lessons/old.md"; echo 'newer' > "$HS_ROOT/plug/7.10.0/lessons/old.md"
 LS_DIR="$(CLAUDE_PLUGIN_ROOT="$HS_ROOT/plug/7.10.0" CLAUDE_CONFIG_DIR="$HS_ROOT/cfg" "$LESSONS_SH" dir)"
 assert_eq "lessons dir: defaults outside the plugin, the newest version's lesson wins" "$HS_ROOT/cfg/wk/lessons newer" "$LS_DIR $(cat "$LS_DIR/old.md" 2>/dev/null)"
-mkdir -p "$HS_ROOT/plug/7.10.0/lib/helpers" && cp "$LESSONS_SH" "$HS_ROOT/plug/7.10.0/lib/helpers/"
+cp -R "$REPO_ROOT/lib" "$HS_ROOT/plug/7.10.0/"
 LS_DIR="$(env -u CLAUDE_PLUGIN_ROOT CLAUDE_CONFIG_DIR="$HS_ROOT/cfg2" "$HS_ROOT/plug/7.10.0/lib/helpers/lessons.sh" dir)"
 assert_eq "lessons dir: without CLAUDE_PLUGIN_ROOT the old pool is still found" "newer" "$(cat "$LS_DIR/old.md" 2>/dev/null)"
 

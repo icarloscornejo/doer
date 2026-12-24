@@ -179,6 +179,32 @@ else
 fi
 rm -f "$HELPER_OUT"
 
+# --- 1f. DOER-31: engine names live only in the engine files. Mutations run on a copy.
+ENGINE_CHECKER="${REPO_ROOT}/tests/lib/engine-contract.sh"
+if bash "$ENGINE_CHECKER" "$REPO_ROOT" >/dev/null 2>&1; then
+  pass "engine-contract.sh passes against the real repo"
+else
+  fail "engine-contract.sh passes against the real repo"
+  bash "$ENGINE_CHECKER" "$REPO_ROOT"
+fi
+# engine_mutation_fails <desc> <file> <line to append>
+engine_mutation_fails() {
+  local desc="$1" rel="$2" tmp out
+  tmp="$(mktemp -d)"
+  cp -R "$REPO_ROOT/skills" "$REPO_ROOT/lib" "$REPO_ROOT/hooks" "$tmp/"
+  printf '%s\n' "$3" >> "$tmp/$rel"
+  if out="$(bash "$ENGINE_CHECKER" "$tmp" 2>&1)" || ! printf '%s\n' "$out" | grep -qF -- "$rel"; then
+    fail "$desc"
+  else
+    pass "$desc"
+  fi
+  rm -rf "$tmp"
+}
+engine_mutation_fails "engine names: a tool in a script fails" lib/helpers/lessons.sh '# ask with AskUserQuestion'
+engine_mutation_fails "engine names: a model in a script fails" lib/helpers/stage-checks.sh 'planner=opus'
+engine_mutation_fails "engine names: an engine variable in a hook fails" hooks/git-commit-no-verify-guard.sh '# CLAUDE_CONFIG_DIR'
+engine_mutation_fails "engine names: the config folder of one engine fails" lib/helpers/lessons.sh 'dir="$HOME/.claude/wk"'
+
 # --- 1c. Stage 3 weakened-tests contract: plain greps on the final text of
 # 03-build.md (who may justify a removed test line, and when pre-review must
 # be clean). Key phrases are fixed strings on purpose; they ARE the contract.

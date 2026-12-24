@@ -647,6 +647,10 @@ fi
 # shellcheck source=lib/plan-model-tests.sh
 . "${REPO_ROOT}/tests/lib/plan-model-tests.sh"
 
+# --- DOER-31 engine contract (own file, same sourcing model) ---
+# shellcheck source=lib/engine-tests.sh
+. "${REPO_ROOT}/tests/lib/engine-tests.sh"
+
 # --- lessons.sh prune ---
 LESSONS_TEST_DIR="$TMPDIR_TEST/lessons"
 mkdir -p "$LESSONS_TEST_DIR"

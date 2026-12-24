@@ -2,9 +2,9 @@
 # wk plugin: locale preferences helper.
 # Spec: ${CLAUDE_PLUGIN_ROOT}/lib/narration.md and lib/state.md.
 #
-# Storage: ${CLAUDE_CONFIG_DIR:-$HOME/.claude}/wk/preferences.json
-# (override with $WK_PREFERENCES_FILE for tests). One file per Claude
-# Code config, lives outside the versioned plugin cache so it survives
+# Storage: <engine config folder>/wk/preferences.json (lib/engines/*.json)
+# (override with $WK_PREFERENCES_FILE for tests). One file per engine
+# config, lives outside the versioned plugin cache so it survives
 # uninstall, install, and version upgrades. Locale is the only thing
 # that belongs here: it's a personal preference, same in every repo.
 # Jira config is per-project instead (see lib/helpers/jira.sh).
@@ -26,7 +26,7 @@ Commands:
 
 Notes:
   - Requires jq.
-  - Storage path: \${CLAUDE_CONFIG_DIR:-\$HOME/.claude}/wk/preferences.json
+  - Storage path: <engine config folder>/wk/preferences.json
   - Override with \$WK_PREFERENCES_FILE.
   - All writes are atomic (write to .tmp then mv).
 EOF
@@ -45,8 +45,10 @@ resolve_prefs_file() {
     printf '%s\n' "$WK_PREFERENCES_FILE"
     return 0
   fi
-  local config_dir="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
-  printf '%s\n' "${config_dir}/wk/preferences.json"
+  local ENGINE_ENV
+  ENGINE_ENV="$("$(dirname "$0")/engine.py" env)" || exit 2
+  eval "$ENGINE_ENV"
+  printf '%s\n' "${ENGINE_CONFIG_DIR}/wk/preferences.json"
 }
 
 ensure_file() {

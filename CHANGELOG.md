@@ -2,6 +2,12 @@
 
 All notable changes to the Doer Work Kit. Follows SemVer. History for 1.x through 6.9.0 is archived at [`docs/CHANGELOG-archive-6x.md`](./docs/CHANGELOG-archive-6x.md).
 
+## 7.41.0
+
+### Added
+
+- **An engine contract, with Claude Code as the first engine that meets it (DOER-31, part 1 of 2).** `lib/engine-contract.md` lists what Doer needs from the program that runs the model and what it does when the engine cannot. `lib/engines/claude.json` holds what is only true of Claude Code, `WK_ENGINE` forces an engine, and `lib/helpers/engine-check <engine>` says per capability whether it is met, met with the fallback or missing. The scripts read the engine file instead of naming Claude Code; the stages and skills follow in part 2. Nothing changes for a Claude Code session.
+
 ## 7.40.1
 
 ### Fixed

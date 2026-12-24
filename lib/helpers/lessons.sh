@@ -24,7 +24,7 @@ otherwise match ordinary keywords and push real hits out of the first five.
 
 dir: prints the lessons directory, creating it.
 
-Lessons directory: \${WK_LESSONS_DIR:-\${CLAUDE_CONFIG_DIR:-\$HOME/.claude}/wk/lessons}.
+Lessons directory: \${WK_LESSONS_DIR:-<engine config folder>/wk/lessons}.
 EOF
   exit 2
 }
@@ -35,7 +35,13 @@ case "$CMD" in dir) ;; prune|find) [ $# -ge 1 ] || usage ;; *) usage ;; esac
 ARG="${1:-}"
 
 # Outside the versioned plugin cache, which an update replaces.
-LESSONS_DIR="${WK_LESSONS_DIR:-${CLAUDE_CONFIG_DIR:-$HOME/.claude}/wk/lessons}"
+if [ -n "${WK_LESSONS_DIR:-}" ]; then
+  LESSONS_DIR="$WK_LESSONS_DIR"
+else
+  ENGINE_ENV="$("$(dirname "$0")/engine.py" env)" || exit 2
+  eval "$ENGINE_ENV"
+  LESSONS_DIR="$ENGINE_CONFIG_DIR/wk/lessons"
+fi
 # The first use carries over what the old pools inside the plugin versions still hold.
 if [ -z "${WK_LESSONS_DIR:-}" ] && [ ! -d "$LESSONS_DIR" ]; then
   mkdir -p "$LESSONS_DIR"

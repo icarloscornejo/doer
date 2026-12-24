@@ -13,7 +13,7 @@
 # Scoped to wk sessions only: this guard is inert unless a live session
 # marker (./.doer/wk-session-<pid>.json) exists for the current process,
 # written by lib/workspace-guard.md (doer/bugfix) or skills/protologs/SKILL.md
-# (standalone) via lib/helpers/session.sh. A normal Claude Code session with
+# (standalone) via lib/helpers/session.sh. A normal agent session with
 # this plugin installed but no wk skill active is never affected.
 set -euo pipefail
 

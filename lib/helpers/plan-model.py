@@ -16,12 +16,27 @@ import os
 import re
 import sys
 
-WRITERS = ("Write", "Edit", "MultiEdit")
+sys.dont_write_bytecode = True  # a first run must not leave a __pycache__ behind
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import engine as eng  # noqa: E402
+from engine import matches  # noqa: E402
 
 
 def stop(code, message):
     sys.stderr.write("plan gate: %s\n" % message)
     sys.exit(code)
+
+
+try:
+    ENGINE = eng.current()
+except (eng.EngineError, OSError) as error:
+    stop(2, str(error))
+TOOLS = ENGINE.get("tools", {})
+MODELS = ENGINE.get("models", {})
+WRITERS = tuple(TOOLS.get("write", ()))
+ENTER = TOOLS.get("plan_enter")
+EXIT = TOOLS.get("plan_exit")
+SUBAGENT = (TOOLS.get("subagent") or ["subagent"])[0]
 
 
 def moment(text):
@@ -51,7 +66,7 @@ def lines_of(path):
 
 
 def calls_of(path, side):
-    """The successful Write, Edit, MultiEdit and ExitPlanMode calls of one transcript."""
+    """The successful file writes and plan mode calls of one transcript."""
     pending, done, mode = {}, [], None
     for row in lines_of(path):
         if not isinstance(row, dict):
@@ -67,7 +82,7 @@ def calls_of(path, side):
             if not isinstance(block, dict):
                 continue
             if kind == "assistant" and block.get("type") == "tool_use":
-                if block.get("name") in WRITERS + ("EnterPlanMode", "ExitPlanMode"):
+                if block.get("name") in WRITERS + (ENTER, EXIT):
                     pending[block.get("id")] = {
                         "id": block.get("id"), "name": block["name"], "input": block.get("input") or {},
                         "model": message.get("model"), "mode": mode, "side": side}
@@ -75,10 +90,10 @@ def calls_of(path, side):
                 call = pending.pop(block.get("tool_use_id"), None)
                 if call is None or block.get("is_error"):
                     continue
-                if call["name"] == "EnterPlanMode":
+                if call["name"] == ENTER:
                     mode = None if side else "plan"
                     continue
-                if call["name"] == "ExitPlanMode" and not side:
+                if call["name"] == EXIT and not side:
                     mode = None
                 result = row.get("toolUseResult")
                 call["result_path"] = result.get("filePath") if isinstance(result, dict) else None
@@ -91,11 +106,12 @@ def calls_of(path, side):
 
 def collect(state):
     sessions = [s.get("id") for s in state.get("cost_sessions") or [] if isinstance(s, dict)]
-    sessions.append(os.environ.get("CLAUDE_CODE_SESSION_ID"))
+    session_env = ENGINE.get("session_env", "")
+    sessions.append(os.environ.get(session_env))
     sessions = [s for s in dict.fromkeys(sessions) if s and re.fullmatch(r"[A-Za-z0-9_-]+", s)]
     if not sessions:
-        stop(2, "no session id to find a transcript with (CLAUDE_CODE_SESSION_ID is not set)")
-    config = os.environ.get("CLAUDE_CONFIG_DIR") or os.path.expanduser("~/.claude")
+        stop(2, "no session id to find a transcript with (%s is not set)" % session_env)
+    config = eng.config_dir(ENGINE)
     root = os.path.join(glob.escape(config), "projects", "*")
     calls = {}  # by tool_use id: resumed and moved sessions leave copies of the same lines
     for session in sessions:
@@ -116,17 +132,6 @@ def writes_to(calls, path):
     target = os.path.realpath(path)
     return [c for c in calls if c["name"] in WRITERS
             and os.path.realpath(str(c["input"].get("file_path") or "")) == target]
-
-
-def matches(model, wanted):
-    if wanted == "any":
-        return True
-
-    def bare(value):
-        return re.sub(r"-\d{8}$", "", value.lower().replace("[1m]", ""))
-    if "-" not in wanted:
-        return wanted.lower() in bare(model).split("-")
-    return bare(model) == bare(wanted)
 
 
 def replay(writes):
@@ -152,7 +157,7 @@ def check_file(calls, plan, wanted):
             disk = handle.read()
     except (OSError, UnicodeError) as error:
         stop(2, "%s cannot be read: %s" % (plan, error))
-    redo = "have an Agent with model %s read it and rewrite it with one Write, then run the gate again" % wanted
+    redo = "have an %s with model %s read it and rewrite it with one Write, then run the gate again" % (SUBAGENT, wanted)
     writes = writes_to(calls, plan)
     if not writes or replay(writes) != disk:
         stop(1, "%s was changed outside Write/Edit, so its author is unknown: %s" % (plan, redo))
@@ -160,7 +165,7 @@ def check_file(calls, plan, wanted):
     if not matches(last["model"], wanted):
         where = "subagent" if last["side"] else "main session"
         stop(1, "%s was last written by %s (%s), plan_model is %s: %s" % (plan, last["model"], where, wanted, redo))
-    if any(c["name"] == "ExitPlanMode" and c["at"] > last["at"] for c in calls):
+    if any(c["name"] == EXIT and c["at"] > last["at"] for c in calls):
         stop(1, "%s is older than a plan approved in plan mode: delete it to use that one, or %s" % (plan, redo))
     return last["model"]
 
@@ -195,8 +200,8 @@ def check_native(calls, state, wanted, keep=None):
     since = moment(state.get("created_at"))
     if since is None:
         stop(2, "the ticket has no readable created_at, so an approved plan cannot be matched to it")
-    redo = "go back to plan mode on %s (opusplan), write the plan there and get it approved" % wanted
-    approved = [c for c in calls if c["name"] == "ExitPlanMode" and not c["side"] and c["at"] >= since]
+    redo = "go back to plan mode on %s (%s), write the plan there and get it approved" % (wanted, MODELS.get("session") or wanted)
+    approved = [c for c in calls if c["name"] == EXIT and not c["side"] and c["at"] >= since]
     if not approved:
         stop(1, "no plan was approved in plan mode for this ticket: %s" % redo)
     plan = approved[-1]["result_path"] or approved[-1]["input"].get("planFilePath")

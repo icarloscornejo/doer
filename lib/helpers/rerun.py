@@ -11,6 +11,10 @@ for _name in [name for name in os.environ if name.startswith("GIT_")]:
     del os.environ[_name]  # no inherited git directory or index reaches any git call below
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from regression import Refusal, export, git, make_repo, read_json, save_json  # noqa: E402
+import engine as eng  # noqa: E402
+
+CLAUDE = eng.load("claude")  # by name: the runner starts that program itself, whatever session runs it
+CONFIG_ENV, SESSION_ENV, HEADLESS = CLAUDE["config_env"], CLAUDE["session_env"], CLAUDE["headless"]
 
 ROOT = Path(__file__).resolve().parents[2]
 ADDITIONS = ("final-check", "visible-budget", "problem-report")
@@ -85,9 +89,9 @@ def run_process(command: str, cwd: Path, env: Dict[str, str], timeout: int, log:
 
 
 def config_dirs() -> List[Path]:
-    found = {path.resolve() for path in Path(os.environ.get("HOME", "~")).expanduser().glob(".claude*") if path.is_dir()}
-    if os.environ.get("CLAUDE_CONFIG_DIR"):
-        found.add(Path(os.environ["CLAUDE_CONFIG_DIR"]).resolve())
+    found = {path.resolve() for path in Path(os.environ.get("HOME", "~")).expanduser().glob(CLAUDE["config_dir"] + "*") if path.is_dir()}
+    if os.environ.get(CONFIG_ENV):
+        found.add(Path(os.environ[CONFIG_ENV]).resolve())
     return sorted(found)
 
 
@@ -125,7 +129,7 @@ def profile(manifest: Dict[str, Any], cell: Path, work_dir: Path, results: Path,
 
 def scrubbed_env(extra: Dict[str, str]) -> Dict[str, str]:
     kept = {k: v for k, v in os.environ.items()
-            if not SECRET_NAME.search(k) and k not in ("MI_SESSION_DATA", "CLAUDE_CODE_SESSION_ID")}
+            if not SECRET_NAME.search(k) and k not in ("MI_SESSION_DATA", SESSION_ENV)}
     kept.update(WK_GH_BIN="/nonexistent/gh-disabled", GIT_CONFIG_GLOBAL="/dev/null", GIT_CONFIG_NOSYSTEM="1",
                 GIT_TERMINAL_PROMPT="0")
     kept.update(extra)
@@ -140,10 +144,10 @@ def sandboxed(command: str, profile_file: Path) -> str:
 def refresh_login(claude: str, config: Path, cwd: Path) -> None:
     """The sandboxed agent cannot write the refreshed OAuth token to the Keychain, so a token that expired between
     cells fails every later cell at zero cost. One tiny unsandboxed call renews it first."""
-    env = scrubbed_env({"CLAUDE_CONFIG_DIR": str(config)})
+    env = scrubbed_env({CONFIG_ENV: str(config)})
     for _attempt in range(2):
         try:
-            done = subprocess.run([claude, "-p", "reply ok", "--model", "haiku", "--no-session-persistence",
+            done = subprocess.run([claude, "-p", "reply ok", "--model", CLAUDE["models"]["light"], "--no-session-persistence",
                                    "--max-budget-usd", "0.2", "--output-format", "json"],
                                   cwd=cwd, env=env, capture_output=True, text=True, timeout=180)
             if done.returncode == 0 and not json.loads(done.stdout.strip().splitlines()[-1]).get("is_error"):
@@ -217,7 +221,7 @@ def evaluate(ticket: Dict[str, Any], tree: Path, cell: Path, profile_file: Path,
     (cell / "home").mkdir(parents=True, exist_ok=True)
     (cell / "tmp").mkdir(exist_ok=True)
     env = scrubbed_env({**ticket.get("env", {}), "HOME": str(cell / "home"), "TMPDIR": str(cell / "tmp")})
-    env.pop("CLAUDE_CONFIG_DIR", None)
+    env.pop(CONFIG_ENV, None)
     green: Optional[bool] = None
     if with_visible:
         green = run_process(sandboxed(ticket["test_command"], profile_file), tree, env, timeout, cell / "green.log") == 0
@@ -239,7 +243,7 @@ def setup_tree(ticket: Dict[str, Any], tree: Path, cell: Path, profile_file: Pat
     (cell / "home").mkdir(parents=True, exist_ok=True)
     (cell / "tmp").mkdir(exist_ok=True)
     env = scrubbed_env({**ticket.get("env", {}), "HOME": str(cell / "home"), "TMPDIR": str(cell / "tmp")})
-    env.pop("CLAUDE_CONFIG_DIR", None)
+    env.pop(CONFIG_ENV, None)
     if run_process(sandboxed(ticket["setup_command"], profile_file), tree, env, timeout, cell / "setup.log") != 0:
         raise Refusal(f"{ticket['id']}: setup command failed, see {cell / 'setup.log'}")
 
@@ -373,7 +377,7 @@ def cell_cost(ticket_id: str, session: str, projects: Path, started: float) -> T
     stamp = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(started))
     (folder / "metadata.json").write_text(json.dumps(
         {"ticket_id": ticket_id, "cost_sessions": [{"id": session, "ts": stamp, "usd": None}]}))
-    env = scrubbed_env({"COST_PROJECTS_DIR": str(projects), "CLAUDE_CODE_SESSION_ID": session})
+    env = scrubbed_env({"COST_PROJECTS_DIR": str(projects), SESSION_ENV: session})
     script = os.environ.get("RERUN_COST_SH", str(ROOT / "lib/helpers/cost.sh"))
     done = subprocess.run([script, "record", ticket_id], cwd=scratch, env=env, capture_output=True, text=True)
     shutil.rmtree(scratch, ignore_errors=True)
@@ -404,7 +408,7 @@ def run_cell(context: Dict[str, Any], variant: str, plugin: Path, stamp: str, sh
     rules_file.write_text(rules)
     patterns = active_patterns(manifest, repo, rules, str(cell), str(plugin))
     (cell / "gh").mkdir(exist_ok=True)
-    config = Path(os.environ["CLAUDE_CONFIG_DIR"]).resolve()
+    config = Path(os.environ[CONFIG_ENV]).resolve()
     encoded = re.sub(r"[^A-Za-z0-9]", "-", str(repo.resolve()))
     transcripts = config / "projects" / encoded
     eval_profile, agent_profile = cell / "sandbox-eval.sb", cell / "sandbox-agent.sb"
@@ -417,17 +421,16 @@ def run_cell(context: Dict[str, Any], variant: str, plugin: Path, stamp: str, sh
     context["results"]["pending"][key] = {"uuid": session, "wk_sha": sha, "transcripts": str(transcripts), "pid": os.getpid()}
     save_json(results_dir / "results.json", context["results"])
     env = scrubbed_env({**ticket.get("env", {}), "WK_LESSONS_DIR": str(cell / "lessons"), "DISABLE_AUTOUPDATER": "1",
-                        "GH_CONFIG_DIR": str(cell / "gh"), "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1",
-                        "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1", "TMPDIR": str(cell / "tmp"), "CLAUDE_CODE_TMPDIR": str(cell / "tmp"),
-                        "CLAUDE_CONFIG_DIR": str(config)})
+                        "GH_CONFIG_DIR": str(cell / "gh"), **HEADLESS["env"], "TMPDIR": str(cell / "tmp"),
+                        HEADLESS["tmp_env"]: str(cell / "tmp"), CONFIG_ENV: str(config)})
     (cell / "lessons").mkdir(exist_ok=True)
     (cell / "tmp").mkdir(exist_ok=True)
     refresh_login(args.claude, config, cell / "tmp")
     command = shlex.join([
-        args.claude, "-p", "--model", manifest.get("model", "opus"), "--effort", manifest.get("effort", "medium"),
+        args.claude, "-p", "--model", manifest.get("model", CLAUDE["models"]["plan"]), "--effort", manifest.get("effort", "medium"),
         "--permission-mode", "auto", "--session-id", session, "--max-budget-usd", str(args.cell_budget_usd),
         "--strict-mcp-config", "--plugin-dir", str(plugin), "--settings", '{"enabledPlugins":{"wk@wk":false}}',
-        "--disallowedTools", "AskUserQuestion", "WebFetch", "WebSearch", "--output-format", "json",
+        "--disallowedTools", *HEADLESS["disallowed_tools"], "--output-format", "json",
         f"/wk:doer {ticket_id} --no-pr (follow .doer/tickets/{ticket_id}/run-rules.md)"])
     keep_awake = "caffeinate -i " if shutil.which("caffeinate") else ""
     started = time.time()
@@ -523,7 +526,7 @@ def cmd_run(args: argparse.Namespace) -> int:
     results_dir.mkdir(parents=True, exist_ok=True)
     work.mkdir(parents=True, exist_ok=True)
     claude_version = subprocess.run([args.claude, "--version"], capture_output=True, text=True).stdout.strip()
-    plugins_file = Path(os.environ.get("CLAUDE_CONFIG_DIR", "")) / "plugins" / "installed_plugins.json"
+    plugins_file = Path(os.environ.get(CONFIG_ENV, "")) / "plugins" / "installed_plugins.json"
     identity = hashlib.sha256(json.dumps([
         manifest_text, manifest.get("model"), manifest.get("effort"), hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
         RULES, args.timeout, args.cell_budget_usd, args.score_timeout, claude_version,

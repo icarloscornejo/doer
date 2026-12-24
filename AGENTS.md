@@ -35,6 +35,7 @@ doer/
 |  |- debugging.md                     # no fix without root cause
 |  |- helpers/                         # deterministic scripts every skill above calls into, never reimplements
 |     |- preferences.sh, jira.sh, metadata.sh, entrypoints.sh, session.sh
+|     |- engine.py, engine-check        # which engine runs, its values, and the conformance check (lib/engine-contract.md, lib/engines/*.json)
 |     |- vocab-guard.sh, git-checks.sh, git-ops.sh, workspace-guard.sh, stage-checks.sh, lessons.sh, bounded.sh
 |     |- plan-model.py                  # which model wrote the plan, from the session transcripts, and keeps an approved plan mode plan (stage-checks.sh plan / plan-model)
 |     |- stack-detect.sh                # proposes Rust/Swift/Xcode gate commands (detect), names a missing toolchain (missing)
