@@ -106,3 +106,70 @@ assert_eq "cost: with an unknown engine, epoch-def is unchanged and sample keeps
 EG_OUT="$(cd "$EG_ROOT/live" && eg WK_ENGINE=nope -- "$REPO_ROOT/lib/helpers/cost.sh" record EG-1)"
 assert_eq "cost: record with an unknown engine is an unknown record with the reason, exit 0" "0 unknown yes" \
   "$? $(printf '%s' "$EG_OUT" | jq -r '.status') $(printf '%s' "$EG_OUT" | jq -r '.reason' | grep -q nope && echo yes)"
+
+# --- Codex (DOER-32) ---
+CX_JSON="$REPO_ROOT/lib/engines/codex.json"
+CX_MANIFEST="$REPO_ROOT/.codex-plugin/plugin.json"
+CX_HOME="$EG_ROOT/codex-home"
+CX_BIN="$EG_ROOT/codex-bin"
+mkdir -p "$CX_HOME" "$CX_BIN" "$EG_ROOT/no-codex"
+ln -s "$REPO_ROOT/tests/lib/fake-codex.sh" "$CX_BIN/codex"
+EG_PYTHON="$(python3 -c 'import sys; print(sys.executable)')"
+
+assert_eq "codex engine: a planning model and a different executing model" "yes" \
+  "$(jq -r 'if .models.plan and .models.execute and .models.plan != .models.execute then "yes" else "no" end' "$CX_JSON")"
+EG_OUT="$(eval "$(eg CODEX_THREAD_ID=t1 HOME=/h -- "$EG_PY" env)"; printf '%s|%s|%s|[%s]' "$ENGINE_NAME" "$ENGINE_SESSION_ID" "$ENGINE_CONFIG_DIR" "$ENGINE_PLAN_MODEL")"
+assert_eq "codex engine: detected from its thread id, and no plan author is checked" "codex|t1|/h/.codex|[]" "$EG_OUT"
+assert_eq "codex manifest: wk, and every path it names exists" "wk yes yes" \
+  "$(jq -r .name "$CX_MANIFEST") $([ -d "$REPO_ROOT/$(jq -r .skills "$CX_MANIFEST")" ] && echo yes) $([ -f "$REPO_ROOT/$(jq -r .hooks "$CX_MANIFEST")" ] && echo yes)"
+
+EG_OUT="$(eg -- "$REPO_ROOT/lib/helpers/engine-check" codex)"
+assert_eq "engine-check codex: passes, with ask, plan and usage on the fallback" "0 ask plan usage " \
+  "$? $(printf '%s\n' "$EG_OUT" | sed -n 's/^\([a-z]*\): meets with the fallback.*/\1/p' | tr '\n' ' ')"
+for cap in ask plan usage; do
+  assert_eq "README lists the Codex fallback of $cap" "yes" "$(grep -q "^- \`$cap\`" "$REPO_ROOT/README.md" && echo yes)"
+done
+for command in 'codex plugin marketplace add' 'codex plugin add wk@wk' 'codex plugin marketplace upgrade wk'; do
+  assert_eq "README has: $command" "yes" "$(grep -qF "$command" "$REPO_ROOT/README.md" && echo yes)"
+done
+cp "$CX_JSON" "$EG_DEMO/lib/engines/codex.json"
+jq 'del(.hooks.PreToolUse[].hooks[] | select(.command | endswith("/replay-revert-conflict-guard.sh")))' \
+  "$REPO_ROOT/hooks/hooks.json" > "$EG_DEMO/hooks/hooks.json"
+EG_OUT="$(eg -- "$EG_DEMO/lib/helpers/engine-check" codex)"
+assert_eq "engine-check codex: an unwired guard is missing" "yes" \
+  "$(printf '%s\n' "$EG_OUT" | grep -q '^guards: missing .*replay-revert' && echo yes)"
+rm "$EG_DEMO/lib/engines/codex.json"
+cp "$REPO_ROOT/hooks/hooks.json" "$EG_DEMO/hooks/hooks.json"
+
+CX_HOW="$(jq -r .capabilities.guards.how "$CX_JSON")"
+assert_eq "codex guards text: retakes the ticket and checks, and session.sh start only for protologs and replay" \
+  "yes yes protologs replay " \
+  "$(printf '%s' "$CX_HOW" | grep -qF 'workspace-guard.sh acquire' && echo yes) $(printf '%s' "$CX_HOW" | grep -qF 'git commit --dry-run' && echo yes) $(printf '%s' "$CX_HOW" | grep -oE 'session\.sh start [a-z<]+' | awk '{print $3}' | sort -u | tr '\n' ' ')"
+
+# cx_guide <env...>: guide in a Codex session with the fake codex; prints "<exit> <login line or ok>".
+cx_guide() {
+  local out code
+  out="$(eg CODEX_THREAD_ID=t1 CODEX_HOME="$CX_HOME" PATH="$CX_BIN:$PATH" "$@" -- "$EG_PY" guide)"
+  code=$?
+  case "$out" in
+    *masked*|*sk-fake*|*sk-value*) echo "leaked a key" ;;
+    *) echo "$code $(printf '%s\n' "$out" | grep -q '^login: STOP' && echo stop || echo ok)" ;;
+  esac
+}
+assert_eq "login: ChatGPT passes" "0 ok" "$(cx_guide FAKE_CODEX_LOGIN=chatgpt)"
+assert_eq "login: an API key stops" "1 stop" "$(cx_guide FAKE_CODEX_LOGIN=apikey)"
+assert_eq "login: no login stops" "1 stop" "$(cx_guide FAKE_CODEX_LOGIN=none)"
+assert_eq "login: CODEX_API_KEY stops even next to a ChatGPT login" "1 stop" "$(cx_guide CODEX_API_KEY=sk-value)"
+assert_eq "login: without codex in PATH it stops" "1 stop" "$(cx_guide PATH="$EG_ROOT/no-codex" "$EG_PYTHON")"
+printf 'model_provider = "paid"\n' > "$CX_HOME/config.toml"
+assert_eq "login: another model provider stops" "1 stop" "$(cx_guide)"
+printf 'developer_instructions = """\n[note] a line of text\n"""\nmodel_provider = "paid"\n' > "$CX_HOME/config.toml"
+assert_eq "login: a line that only starts with a bracket is not a table" "1 stop" "$(cx_guide)"
+printf 'model_provider = "openai"\n[profiles.other]\nmodel_provider = "paid"\n' > "$CX_HOME/config.toml"
+assert_eq "login: the openai provider and an unused profile pass" "0 ok" "$(cx_guide)"
+rm "$CX_HOME/config.toml"
+
+mkdir -p "$EG_ROOT/plan/.doer/tickets/CX-1"
+echo '{}' > "$EG_ROOT/plan/.doer/tickets/CX-1/metadata.json"
+(cd "$EG_ROOT/plan" && git init -q . && eg CODEX_THREAD_ID=t1 -- "$REPO_ROOT/lib/helpers/stage-checks.sh" plan-model CX-1 >/dev/null)
+assert_eq "plan gate: in Codex nobody's transcript is asked for" "0" "$?"

@@ -29,8 +29,9 @@ holds it.
 
 The engine (the program that runs the model) is detected from the session.
 `WK_ENGINE=<name>` forces one, and `lib/helpers/engine-check <name>` says
-whether it meets the contract (`lib/engine-contract.md`). Only Claude Code
-exists today, so there is nothing to set.
+whether it meets the contract (`lib/engine-contract.md`). There are two, Claude
+Code and Codex (README, "Codex"). Codex started from inside a Claude Code
+session matches both and needs `WK_ENGINE`.
 
 To update the plugin: `/plugins` panel, `wk`, Update now; or
 `claude plugin update wk@wk` and restart Claude Code.

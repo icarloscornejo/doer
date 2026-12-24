@@ -17,6 +17,7 @@ Initial setup (locale, per-project Jira config) is in `docs/commands.md` → Set
 ```
 doer/
 |- .claude-plugin/{plugin,marketplace}.json
+|- .codex-plugin/plugin.json             # the manifest Codex reads (same version; the marketplace file is shared)
 |- skills/
 |  |- doer/SKILL.md                    # 5-stage orchestrator (lean dispatcher)
 |  |  |- stages/                       # per-stage protocols, loaded on demand
@@ -57,6 +58,7 @@ doer/
 |- tests/helpers.sh                    # smoke tests for lib/helpers/*
 |- tests/hooks.sh                      # smoke tests for the PreToolUse guards + hooks/*-restore.py
 |- tests/skills.sh                     # meta-tests for tests/lib/{skill,helper,version}-contract.sh (real repo passes, mutations fail)
+|- tests/lib/fake-codex.sh             # fake codex for the engine and guard tests
 |- tests/lib/skill-contract.sh         # contract checker for skills/doer/stages/01-ac.md + lib/state.md
 |- tests/lib/helper-contract.sh        # contract checker: every helper subcommand is called from somewhere, no leftover raw pattern remains
 |- tests/lib/version-contract.sh       # contract checker: a shipped change has a version above origin/main, nothing waits under Unreleased

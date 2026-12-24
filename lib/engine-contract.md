@@ -22,6 +22,12 @@ Nothing is skipped in silence: for each capability an engine meets it, Doer does
 
 `WK_ENGINE` forces one. Without it, the engine whose `detect` variables are set in the session is used, and `claude` when none is. Two engines that match are an error that names `WK_ENGINE`. `lib/helpers/engine.py name` prints the answer.
 
+## Login
+
+An engine file may have `login`, for an engine that can also run on a key paid by use: `command` (says how it is logged in), `ok` (the text of a flat-rate login), `paid_env` (variables that hold such a key) and `paid_config` (a pattern of the top of its `config.toml` that picks another provider). `engine.py guide` then prints `login: STOP, <why>` and exits 1 when that key or provider is there, or the command does not say `ok`. It never prints a key.
+
+With transcripts Doer cannot read, nobody can say who wrote a plan: the default of the run rule `plan_model` is `any`.
+
 ## Adding an engine
 
 1. Write `lib/engines/<name>.json` with the keys of `claude.json`. Leave out a capability the engine does not have; an unknown capability id is an error.

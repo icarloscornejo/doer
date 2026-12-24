@@ -1,0 +1,27 @@
+{
+  "name": "codex",
+  "command": "codex",
+  "detect": ["CODEX_THREAD_ID"],
+  "models": {"plan": "gpt-6.3-astra", "execute": "gpt-6.2-sol", "light": "gpt-6-luna"},
+  "session_env": "CODEX_THREAD_ID",
+  "config_env": "CODEX_HOME",
+  "config_dir": ".codex",
+  "root_env": "PLUGIN_ROOT",
+  "process": "codex",
+  "tools": {
+    "subagent": ["spawn_agent"]
+  },
+  "login": {
+    "command": ["codex", "login", "status"],
+    "ok": "Logged in using ChatGPT",
+    "paid_env": ["CODEX_API_KEY"],
+    "paid_config": "(?m)^\\s*model_provider\\s*=\\s*[\"'](?!openai[\"'])"
+  },
+  "guards": "hooks/hooks.json",
+  "capabilities": {
+    "subagent": {"how": "Start it with spawn_agent, with the model value in its model field and fork_turns \"none\", then wait for it. Its return is its last message."},
+    "models": {"how": "This session is the executing model (it is started with the execute model) and a subagent on the planning model writes plan.md. Doer cannot read who wrote the plan here: say so in the chat. A run rule plan_mode: native or a plan_model cannot be checked here and stops the ticket: ask for plan_mode: file and no plan_model other than any."},
+    "guards": {"how": "Codex runs the guard hooks only after the person trusts them, and skips them in silence otherwise. They are tied to the process, and each codex exec resume is a new one. So while a ticket is open, the first thing of every turn, an answer such as \"approved\" included, is <DOER_ROOT>/lib/helpers/workspace-guard.sh acquire <ID> <doer or bugfix>, then git commit --dry-run alone. The same after the first acquire of a new ticket. protologs and replay without a ticket do it with <DOER_ROOT>/lib/helpers/session.sh start protologs or <DOER_ROOT>/lib/helpers/session.sh start replay, until their cleanup runs session.sh stop. setup, jira, locale, list and status need neither the marker nor the check, and a closed ticket neither. The check must be blocked by wk. If it runs, the guards are off: stop, and say to open Codex on screen, run /hooks, trust all the hooks of wk and start again."},
+    "files": {"how": "Codex does not fill the root line of a skill: the folder of Doer is two levels above the folder of its SKILL.md."}
+  }
+}

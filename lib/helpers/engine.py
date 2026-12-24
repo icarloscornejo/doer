@@ -13,6 +13,7 @@ import json
 import os
 import re
 import shlex
+import subprocess
 import sys
 from pathlib import Path
 
@@ -152,6 +153,32 @@ def check(name):
     return 1 if missing else 0
 
 
+def login_problem(engine):
+    """Why this login must not be used, None when it is the flat-rate one. Never says a key or the
+    output of the login command, which shows a masked one."""
+    login = engine["login"]
+    for variable in login.get("paid_env", []):
+        if os.environ.get(variable):
+            return "%s is set, a key paid by use: unset it and start again" % variable
+    # shortcut: only the top of config.toml is read, so a profile in use or a -c flag that sets a
+    # paid provider goes unseen; the engine's own forced login setting is the lock for those.
+    try:
+        with open(os.path.join(config_dir(engine), "config.toml"), encoding="utf-8") as config:
+            top = re.split(r"(?m)^\s*\[[^\n]*\]\s*(?:#.*)?$", config.read(), maxsplit=1)[0]
+    except FileNotFoundError:
+        top = ""
+    if login.get("paid_config") and re.search(login["paid_config"], top):
+        return "config.toml sets another model provider, paid by use: remove that line and start again"
+    try:
+        status = subprocess.run(login["command"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                timeout=20, universal_newlines=True)
+    except (OSError, subprocess.SubprocessError):
+        status = None
+    if status is None or status.returncode != 0 or login["ok"] not in status.stdout:
+        return "`%s` does not say %r: log in that way and start again" % (" ".join(login["command"]), login["ok"])
+    return None
+
+
 def guide():
     name, how = detect()
     engine = load(name)
@@ -173,7 +200,10 @@ def guide():
         else:
             stopped += 1
             print("%s: MISSING, there is no fallback: stop" % capability)
-    return 1 if stopped else 0
+    problem = login_problem(engine) if "login" in engine else None
+    if problem:
+        print("login: STOP, %s" % problem)
+    return 1 if stopped or problem else 0
 
 
 def env():
@@ -185,7 +215,9 @@ def env():
         "ENGINE_SESSION_VAR": engine.get("session_env", ""),
         "ENGINE_ROOT": os.environ.get(engine.get("root_env", ""), ""),
         "ENGINE_CONFIG_DIR": config_dir(engine),
-        "ENGINE_PLAN_MODEL": models.get("plan", "") if "models" in engine["capabilities"] else "",
+        # Empty means no check: who wrote a plan is read from the transcripts.
+        "ENGINE_PLAN_MODEL": models.get("plan", "") if "models" in engine["capabilities"]
+        and engine.get("transcripts") in READABLE_TRANSCRIPTS else "",
         # Every engine: a session of one must not take a live marker or lock of another.
         "ENGINE_PROCESSES": " ".join(filter(None, (load(name).get("process") for name in names()))),
         "ENGINE_TOOLS": json.dumps(engine.get("tools", {})),

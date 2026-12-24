@@ -2,6 +2,12 @@
 
 All notable changes to the Doer Work Kit. Follows SemVer. History for 1.x through 6.9.0 is archived at [`docs/CHANGELOG-archive-6x.md`](./docs/CHANGELOG-archive-6x.md).
 
+## 7.43.0
+
+### Added
+
+- **Doer installs and works in Codex (DOER-32).** A second engine file, `lib/engines/codex.json`, and the manifest `.codex-plugin/plugin.json`; the guards are the same `hooks/hooks.json`. In Codex, `guide` stops on anything but the ChatGPT login (an API key, another model provider), and no plan author is checked. The README says how to install it, trust its hooks and what uses a fallback. Nothing changes for a Claude Code session.
+
 ## 7.42.0
 
 ### Changed

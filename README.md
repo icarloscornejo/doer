@@ -79,6 +79,48 @@ Working on a branch that merges straight to its base branch, with no PR? Add
 Close the session whenever you want: every step is saved. Run the same command
 again and it picks up where it stopped.
 
+## Codex
+
+Install (this changes nothing in Claude Code):
+
+```bash
+codex plugin marketplace add https://github.com/icarloscornejo/doer.git
+codex plugin add wk@wk
+```
+
+Update:
+
+```bash
+codex plugin marketplace upgrade wk
+codex plugin add wk@wk
+```
+
+Then:
+
+1. **Trust the hooks.** Open Codex on screen, run `/hooks` and trust all the
+   hooks of `wk`. Do it again after every update. Codex skips an untrusted hook
+   without a message, so Doer checks it and stops when the guards are off.
+2. **Start** with `codex -m gpt-6.2-sol --no-daemon --sandbox danger-full-access`,
+   then `$wk:doer ABC-123` (`$wk:bugfix`, `$wk:replay`, `$wk:protologs` the same
+   way). The default sandbox cannot write `.git`, so Doer could not commit.
+   `--no-daemon` matters for every Doer session on screen: on the shared server a
+   closed ticket leaves the guards on for later sessions of that repo, one
+   session can turn off the guards of another, and the ticket lock does not tell
+   them apart. `codex exec` takes the same `-m` and `--sandbox`.
+3. **Login.** Doer uses the ChatGPT login Codex already has. It stops if it finds
+   `CODEX_API_KEY`, another `model_provider` at the top of `config.toml`, or any
+   other login. Set `forced_login_method = "chatgpt"` in `config.toml` so Codex
+   itself refuses a key; it also covers a provider set by a profile or by `-c`,
+   which Doer does not see.
+
+Three things Codex cannot give Doer, and what Doer does instead:
+
+- `ask`: questions come as a numbered list in the chat, and the turn ends.
+- `plan`: the planning model writes `plan.md`, approved by a crosscheck or in
+  the chat. The run rule `plan_mode: native` and a `plan_model` other than `any`
+  are not supported.
+- `usage`: the cost of a ticket is recorded as `unknown`.
+
 ## Built for the team you work with.
 
 **Nothing internal leaks.** Ticket state lives in `.doer/`, which never
@@ -120,10 +162,11 @@ Before you enable it, check that the managed policy hooks and commands that appl
 ## Working on the plugin
 
 Installed plugins update by version, so a change merged without a new one
-reaches nobody. Every change in `skills`, `lib`, `hooks` or `commands` raises
+reaches nobody. Every change in `skills`, `lib`, `hooks`, `commands` or `.codex-plugin` raises
 the version above the one on `origin/main`, in the same commit: a minor for
 something new, a patch for a fix, a major when the `metadata.json` schema
-breaks. Write it in `.claude-plugin/plugin.json`, `skills/doer/SKILL.md`,
+breaks. Write it in `.claude-plugin/plugin.json`, `.codex-plugin/plugin.json`,
+`skills/doer/SKILL.md`,
 `skills/bugfix/SKILL.md`, the last line of this README and a new heading in
 `CHANGELOG.md`; never leave text under "Unreleased". The `version` of the other
 skills is their own, a release does not touch it. A change only of tests or
@@ -148,4 +191,4 @@ bash tests/helpers.sh && bash tests/hooks.sh && bash tests/skills.sh
 
 ---
 
-<p align="center"><sub>Plugin version 7.42.0. MIT licensed.</sub></p>
+<p align="center"><sub>Plugin version 7.43.0. MIT licensed.</sub></p>

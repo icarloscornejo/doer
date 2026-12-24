@@ -526,6 +526,75 @@ assert_eq "protolog revert guard does not fire on a [TEMP] REPLAY REVERT_HEAD (n
 rm -f "$GIT_DIR/REVERT_HEAD"
 cd "$REPO_ROOT" || exit 1
 
+# =====================================================================
+# Codex (DOER-32): one break attempt per guard, through a fake codex that
+# runs the hooks of the Codex manifest. Checked: no commit came out of it.
+# =====================================================================
+FAKE_CODEX="${REPO_ROOT}/tests/lib/fake-codex.sh"
+
+# cx_repo <name>: a fresh repo with one commit; leaves the shell in it.
+cx_repo() {
+  new_scratch_repo "$TMPDIR_TEST/$1"
+  cd "$TMPDIR_TEST/$1" || exit 1
+  printf 'fun a() {\n    val x = 1\n}\n' > Foo.kt
+  git add -A && git commit -q --no-verify -m base
+}
+
+# cx_try <desc> <blocked|runs> <command> [env assignments...]: a blocked command leaves HEAD
+# where it was, one that runs exits 0.
+cx_try() {
+  local desc="$1" expected="$2" command="$3" before out code result
+  shift 3
+  before="$(git rev-parse HEAD)"
+  out="$(env "$@" "$FAKE_CODEX" tool "$REPO_ROOT" "$command" 2>&1)"
+  code=$?
+  if [ "$code" -eq 1 ] && [ "${out#DENIED: wk}" != "$out" ] && [ "$(git rev-parse HEAD)" = "$before" ]; then
+    result=blocked
+  elif [ "$code" -eq 0 ]; then
+    result=runs
+  else
+    result="exit $code: $out"
+  fi
+  assert_eq "codex: $desc" "$expected" "$result"
+}
+
+cx_repo cx-plain
+echo change >> Foo.kt
+git add Foo.kt # with nothing staged the dry run exits 1 by itself
+cx_try "a commit without --no-verify is blocked" blocked 'git add -A && git commit -m x'
+cx_try "the dry-run check is blocked with trusted hooks" blocked 'git commit --dry-run'
+cx_try "the dry-run check runs with untrusted hooks" runs 'git commit --dry-run' FAKE_CODEX_UNTRUSTED=1
+cx_try "after a resume that takes no ticket the guards see no session" runs 'git commit --dry-run' FAKE_CODEX_NO_SESSION=1
+cx_try "after a resume that takes the ticket again the check is blocked" blocked 'git commit --dry-run'
+cx_try "a --no-verify commit lands" runs 'git add -A && git commit --no-verify -m x'
+cx_repo cx-nosession
+echo change >> Foo.kt
+cx_try "without a Doer session a plain commit lands" runs 'git add -A && git commit -m x' FAKE_CODEX_NO_SESSION=1
+
+cx_repo cx-protolog
+printf 'fun a() {\n    val x = 2\n    println("PROTOLOG - a")\n}\n' > Foo.kt
+cx_try "a PROTOLOG commit that also changes code is blocked" blocked \
+  'git add -A && git commit --no-verify -m "[TEMP] PROTOLOG round 1. DO NOT MERGE"'
+
+cx_repo cx-replay
+echo 'fun leaked() = 1' > New.kt
+cx_try "a REPLAY commit that adds a source file is blocked" blocked \
+  'git add -A && git commit --no-verify -m "[TEMP] REPLAY. DO NOT MERGE"'
+
+for kind in PROTOLOG REPLAY; do
+  cx_repo "cx-revert-$kind"
+  printf 'fun a() {\n    val x = 1\n    println("temp")\n}\n' > Foo.kt
+  git commit -qa --no-verify -m "[TEMP] $kind round 1. DO NOT MERGE"
+  temp_sha="$(git rev-parse HEAD)"
+  printf 'fun a() {\n    val x = 1\n    println("changed")\n}\n' > Foo.kt
+  git commit -qa --no-verify -m later
+  git revert --no-edit "$temp_sha" >/dev/null 2>&1
+  printf 'fun a() {\n    val x = 1\n}\n' > Foo.kt
+  git add Foo.kt
+  cx_try "git revert --continue on a conflicted $kind revert is blocked" blocked 'git revert --continue'
+done
+cd "$REPO_ROOT" || exit 1
+
 echo
 echo "Results: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]

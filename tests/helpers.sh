@@ -11,6 +11,7 @@
 
 set -u
 unset MI_SESSION_DATA # run inside MI, the fixtures must not overwrite the real board
+unset CODEX_THREAD_ID # run inside Codex, the fixtures still mean a Claude Code session
 
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 PREFS_SH="${REPO_ROOT}/lib/helpers/preferences.sh"
