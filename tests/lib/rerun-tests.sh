@@ -226,7 +226,7 @@ assert_eq "stamp mismatch cell says the plugin was not loaded" "true" "$(jq -r '
 rm -rf "$RR_DIR/g-login"; COUNT_BEFORE=$(wc -l < "$RR_DIR/log/claude-count.txt" | tr -d ' '); FAKE_MODE=nologin rr_run "$RR_DIR/g-login" usage-ok --variant baseline=HEAD
 assert_eq "a login that cannot be refreshed stops with exit 4 before any agent runs" "4 $COUNT_BEFORE" "$RR_RC $(wc -l < "$RR_DIR/log/claude-count.txt" | tr -d ' ')"
 [ -s "$RR_DIR/log/refresh-count.txt" ] && pass "the login is refreshed outside the sandbox before a cell" || fail "the login is refreshed outside the sandbox before a cell"
-rm -rf "$RR_DIR/g-hang"; FAKE_MODE=hang rr_run "$RR_DIR/g-hang" usage-ok --variant baseline=HEAD --timeout 2
+rm -rf "$RR_DIR/g-hang"; FAKE_MODE=hang rr_run "$RR_DIR/g-hang" usage-ok --variant baseline=HEAD --timeout 5
 GRANDCHILD=$(cat "$RR_DIR/log/grandchild.pid" 2>/dev/null)
 [ -n "$GRANDCHILD" ] && ! kill -0 "$GRANDCHILD" 2>/dev/null && pass "timeout kills the whole process group" || fail "timeout kills the whole process group"
 rm -rf "$RR_DIR/g-leak"; FAKE_LEAK="read SOLUTION-LEAK-MARKER here" rr_run "$RR_DIR/g-leak" usage-ok --variant baseline=HEAD

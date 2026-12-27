@@ -72,6 +72,7 @@ write_marker() { # write_marker <dir> <skill>: marker keyed to the CURRENT shell
     "$$" "$(hostname)" "$skill" "$(date +%s)" > "$dir/.doer/wk-session-$$.json"
 }
 
+sec_syntax() {
 # --- syntax ---
 bash -n "$PROTOLOG_INTEGRITY" && pass "protolog-temp-commit-integrity-guard.sh parses" || fail "protolog-temp-commit-integrity-guard.sh parses"
 bash -n "$PROTOLOG_REVERT" && pass "protolog-revert-conflict-guard.sh parses" || fail "protolog-revert-conflict-guard.sh parses"
@@ -83,7 +84,9 @@ python3 -c "import ast; ast.parse(open('${REPLAY_RESTORE}').read())" \
 python3 -c "import ast; ast.parse(open('${PROTOLOG_RESTORE}').read())" \
   && pass "protolog-restore.py parses" || fail "protolog-restore.py parses"
 jq . "${REPO_ROOT}/hooks/hooks.json" > /dev/null && pass "hooks.json is valid JSON" || fail "hooks.json is valid JSON"
+}
 
+sec_protolog_fail_open() {
 # =====================================================================
 # protolog-temp-commit-integrity-guard.sh: the fail-open regression
 # =====================================================================
@@ -121,7 +124,9 @@ SZ=$(guard_out_size "$DIR/out3.txt")
 assert_eq "protolog integrity guard is inert on a non-[TEMP]-PROTOLOG commit" "0" "$SZ"
 
 cd "$REPO_ROOT" || exit 1
+}
 
+sec_protolog_rounds() {
 # =====================================================================
 # protolog-temp-commit-integrity-guard.sh: round 2+ and the embedded-line
 # scanner, now that both checks are one call to protolog-restore.py check
@@ -154,7 +159,9 @@ SZ=$(guard_out_size "$DIR/out_round3.txt")
 git checkout -q -- Foo.kt
 
 cd "$REPO_ROOT" || exit 1
+}
 
+sec_protolog_restore() {
 # =====================================================================
 # protolog-restore.py: byte-exact restore-equality invariant, and the
 # balanced-paren scanner that replaces a prefix-only regex
@@ -263,7 +270,9 @@ assert_eq "protolog-restore.py strip --lenient: strips only the documented embed
 }' "$LENIENT_OUT"
 
 cd "$REPO_ROOT" || exit 1
+}
 
+sec_replay_restore() {
 # =====================================================================
 # replay-restore.py: byte-exact restore-equality invariant
 # =====================================================================
@@ -310,7 +319,9 @@ EXPECTED="$(cat parent.kt)"
 assert_eq "replay-restore.py strip: reconstructs the exact original file" "$EXPECTED" "$STRIP_OUT"
 
 cd "$REPO_ROOT" || exit 1
+}
 
+sec_replay_guard() {
 # =====================================================================
 # replay-temp-commit-integrity-guard.sh
 # =====================================================================
@@ -430,7 +441,9 @@ SZ=$(guard_out_size "$DIR/out_g.txt")
 assert_eq "replay integrity guard allows a purely additive block with no REPLAY-ORIG line" "0" "$SZ"
 
 cd "$REPO_ROOT" || exit 1
+}
 
+sec_marker_gate() {
 # =====================================================================
 # Session-marker gate: every guard must be silent with no live marker
 # =====================================================================
@@ -492,7 +505,9 @@ guard_case deny "a plain git commit" 'git commit -m x'
 rm -f "$DIR/.doer/wk-session-$$.json"
 
 cd "$REPO_ROOT" || exit 1
+}
 
+sec_cross_fire() {
 # =====================================================================
 # No cross-firing between the protolog and replay revert guards
 # =====================================================================
@@ -525,6 +540,7 @@ assert_eq "protolog revert guard does not fire on a [TEMP] REPLAY REVERT_HEAD (n
 
 rm -f "$GIT_DIR/REVERT_HEAD"
 cd "$REPO_ROOT" || exit 1
+}
 
 # =====================================================================
 # Codex (DOER-32): one break attempt per guard, through a fake codex that
@@ -558,6 +574,7 @@ cx_try() {
   assert_eq "codex: $desc" "$expected" "$result"
 }
 
+sec_codex() {
 cx_repo cx-plain
 echo change >> Foo.kt
 git add Foo.kt # with nothing staged the dry run exits 1 by itself
@@ -594,6 +611,7 @@ for kind in PROTOLOG REPLAY; do
   cx_try "git revert --continue on a conflicted $kind revert is blocked" blocked 'git revert --continue'
 done
 cd "$REPO_ROOT" || exit 1
+}
 
 # =====================================================================
 # agy (DOER-33): the same guards through hooks/agy-hook.sh, with agy's payload
@@ -622,6 +640,7 @@ agy_case() { # agy_case <allow|deny> <label> <guard>
   assert_eq "agy: $2" "$1" "${AGY_VERDICT:-no output}"
 }
 
+sec_agy_guards() {
 DIR="$TMPDIR_TEST/agy-commit"
 new_scratch_repo "$DIR"
 mkdir -p "$DIR/src" "$TMPDIR_TEST/agy-outside"
@@ -706,6 +725,9 @@ $CLEAN"
   agy_payload "$DIR" "" 'git revert --continue'; agy_case deny "git revert --continue on a [TEMP] $tag revert" "$kind-revert-conflict-guard.sh"
 done
 
+}
+
+sec_agy_login() {
 # =====================================================================
 # agy (DOER-33): hooks/agy-login.sh, with a fake agy
 # =====================================================================
@@ -750,7 +772,7 @@ assert_eq "agy login: acquire --no-lock never calls agy" "" "$(cat "$FAKE_CALLS"
 login_case allow "another project's session.sh" 'Not signed in.' 1 './scripts/session.sh start web'
 unset FAKE_CALLS FAKE_STATUS FAKE_CODE
 cd "$REPO_ROOT" || exit 1
+}
 
-echo
-echo "Results: $PASS passed, $FAIL failed"
-[ "$FAIL" -eq 0 ]
+source "$REPO_ROOT/tests/lib/parallel.sh"
+section_main "$@"

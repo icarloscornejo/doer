@@ -27,7 +27,7 @@ case "$1 $2" in
   "issue create")
     cat > "$FAKE_GH_BODY"
     [ "$FAKE_GH_MODE" = "createfail" ] && { echo "gh: HTTP 500" >&2; exit 1; }
-    [ "$FAKE_GH_MODE" = "createtimeout" ] && exec sleep 5
+    [ "$FAKE_GH_MODE" = "createtimeout" ] && exec sleep 60
     echo "https://github.com/icarloscornejo/doer/issues/99" ;;
   "issue comment")
     cat > "$FAKE_GH_BODY"
@@ -436,7 +436,7 @@ grep -q "^issue comment 7 -R $LI_REPO" "$LI_DIR/gh.log" && pass "lesson-issue se
 
 # --- resume: an unconfirmed write is never repeated ---
 for write_failure in createtimeout createfail; do
-  li_prepare_ready; LI_MODE="$write_failure"; LI_TIMEOUT=1
+  li_prepare_ready; LI_MODE="$write_failure"; LI_TIMEOUT=3
   li_send
   case "$LI_OUT" in "not-opened: unconfirmed"*) pass "lesson-issue send: $write_failure is reported as unconfirmed" ;; *) fail "lesson-issue send: $write_failure is reported as unconfirmed" "$LI_OUT" ;; esac
   assert_eq "lesson-issue send: $write_failure exits 0" "0" "$LI_EXIT"

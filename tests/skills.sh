@@ -32,6 +32,9 @@ FAIL=0
 pass() { PASS=$((PASS + 1)); echo "PASS  $1"; }
 fail() { FAIL=$((FAIL + 1)); echo "FAIL  $1"; }
 
+TMPDIR_TEST="$(mktemp -d)"
+trap 'rm -rf "$TMPDIR_TEST"' EXIT
+
 # replace_once <file> <old> <new>: exact substring replace, exactly one
 # occurrence expected. Fails loudly (nonzero exit), not silently, if <old>
 # is not found exactly once, since a silent no-op mutation would make its
@@ -149,6 +152,7 @@ open(path, "w", encoding="utf-8").write(text)
 PY
 }
 
+sec_checkers() {
 # --- 1. Baseline: the real repo must pass the checker as-is. ---
 BASELINE_OUT="$(mktemp)"
 if bash "$CHECKER" "$REPO_ROOT" >"$BASELINE_OUT" 2>&1; then
@@ -178,7 +182,9 @@ else
   echo "----------------------"
 fi
 rm -f "$HELPER_OUT"
+}
 
+sec_engine_names() {
 # --- 1f. DOER-31: engine names live only in the engine files. Mutations run on a copy.
 ENGINE_CHECKER="${REPO_ROOT}/tests/lib/engine-contract.sh"
 if bash "$ENGINE_CHECKER" "$REPO_ROOT" >/dev/null 2>&1; then
@@ -208,7 +214,9 @@ engine_mutation_fails "engine names: a tool in a stage fails" skills/doer/stages
 engine_mutation_fails "engine names: a second root variable in a SKILL.md fails" skills/jira/SKILL.md '"${CLAUDE_PLUGIN_ROOT}/lib/helpers/jira.sh" config'
 engine_mutation_fails "engine names: a second root line in a SKILL.md fails" skills/jira/SKILL.md 'Doer root: ${CLAUDE_PLUGIN_ROOT}'
 engine_mutation_fails "engine names: a cap: word that is not in the contract fails" skills/doer/stages/01-ac.md 'Confirm via `cap:teleport`.'
+}
 
+sec_prose_build() {
 # --- 1c. Stage 3 weakened-tests contract: plain greps on the final text of
 # 03-build.md (who may justify a removed test line, and when pre-review must
 # be clean). Key phrases are fixed strings on purpose; they ARE the contract.
@@ -255,6 +263,7 @@ if grep -qF 'test_weakening_justifications' "$REPO_ROOT/lib/state.md"; then
 else
   fail "state.md documents metadata.test_weakening_justifications"
 fi
+}
 
 # --- 1d. DOER-3 cost per ticket: contract greps on the prose call sites. Fixed
 # strings on purpose; they ARE the contract between the skills and cost.sh.
@@ -268,6 +277,16 @@ md_section() {
     grab { print }
   ' "$1"
 }
+# Read by both prose sections.
+AC_STEP3="$(md_section "$REPO_ROOT/skills/doer/stages/01-ac.md" '## Step 3.')"
+# The dispatcher plus its stage files, read as one document.
+BUGFIX_MD="$TMPDIR_TEST/bugfix.md"
+cat "$REPO_ROOT/skills/bugfix/SKILL.md" "$REPO_ROOT"/skills/bugfix/stages/*.md > "$BUGFIX_MD"
+BUGFIX_STAGE0="$(md_section "$BUGFIX_MD" '## Stage 0')"
+BUGFIX_SPIKE="$(md_section "$BUGFIX_MD" '### `not_app_bug`')"
+BUGFIX_STAGE6="$(md_section "$BUGFIX_MD" '## Stage 6')"
+
+sec_prose_stages() {
 cost_has() { # cost_has <desc> <text> <fixed-string>
   if printf '%s\n' "$2" | grep -qF -- "$3"; then pass "cost prose: $1"; else fail "cost prose: $1"; fi
 }
@@ -278,7 +297,6 @@ COST_SLURP='--slurpfile cost'
 COST_SET='.cost = $cost[0]'
 
 AC_STEP1="$(md_section "$REPO_ROOT/skills/doer/stages/01-ac.md" '## Step 1.')"
-AC_STEP3="$(md_section "$REPO_ROOT/skills/doer/stages/01-ac.md" '## Step 3.')"
 cost_has "01-ac.md Step 1 registers the session with cost.sh enter" "$AC_STEP1" "$COST_ENTER"
 cost_has "01-ac.md Step 3 init passes --track-cost" "$AC_STEP3" 'init "<TICKET-ID>" --track-cost'
 cost_has "_resume.md registers the session with cost.sh enter" "$(cat "$REPO_ROOT/skills/doer/stages/_resume.md")" "$COST_ENTER"
@@ -290,12 +308,6 @@ cost_has "05-wrapup.md Step 8 passes the record with --slurpfile cost" "$WRAPUP_
 cost_has "05-wrapup.md Step 8 stores it as .cost = \$cost[0]" "$WRAPUP_STEP8" "$COST_SET"
 cost_has "05-wrapup.md Step 8 says a close is never blocked by cost" "$WRAPUP_STEP8" 'never blocked by cost'
 
-# The dispatcher plus its stage files, read as one document.
-BUGFIX_MD="$(mktemp)"
-cat "$REPO_ROOT/skills/bugfix/SKILL.md" "$REPO_ROOT"/skills/bugfix/stages/*.md > "$BUGFIX_MD"
-BUGFIX_STAGE0="$(md_section "$BUGFIX_MD" '## Stage 0')"
-BUGFIX_SPIKE="$(md_section "$BUGFIX_MD" '### `not_app_bug`')"
-BUGFIX_STAGE6="$(md_section "$BUGFIX_MD" '## Stage 6')"
 cost_has "bugfix Stage 0 init passes --track-cost" "$BUGFIX_STAGE0" '--file bugfix.json --track-cost'
 cost_has "bugfix Stage 0 resume registers the session with cost.sh enter" "$BUGFIX_STAGE0" "$COST_ENTER"
 cost_has "bugfix Stage 0 creates the scratch with cost.sh enter before init" "$BUGFIX_STAGE0" 'cost-entry.json'
@@ -435,7 +447,9 @@ if grep -qF 'cost_sessions' "$REPO_ROOT/lib/state.md"; then
 else
   fail "state.md documents cost_sessions"
 fi
+}
 
+sec_helper_contract() {
 # --- 1e. DOER-5: helper-contract.sh rejects a squash gate chained with the squash,
 # and a check whose exit 2 is not explained. Each mutation runs on a copy of
 # skills/, lib/ and hooks/ and must fail with the specific contract line; the
@@ -500,7 +514,9 @@ contract_mutation_fails "contract: dropping the exit 2 sentence from _commands.m
 contract_mutation_fails "contract: piping doer-history in 05-wrapup is rejected" \
   'exit-2 contract: skills/doer/stages/05-wrapup.md' \
   skills/doer/stages/05-wrapup.md 'git-checks.sh" doer-history <base>' 'git-checks.sh" doer-history <base> | wc -l'
+}
 
+sec_mutations() {
 # --- 2. Mutation fixtures, one per finding from the crosscheck rounds. ---
 mutate_and_expect_fail "mutation: distinctness rule removed from Step 5" mut_drop_distinctness_rule
 mutate_and_expect_fail "mutation: merge_into_candidate_id domain swapped C- -> AC-" mut_id_domain_swap
@@ -511,7 +527,9 @@ mutate_and_expect_fail "mutation: bold AC label requirement dropped" mut_drop_bo
 mutate_and_expect_fail "mutation: GIVEN/WHEN/THEN collapsed to one line" mut_collapse_clauses_one_line
 mutate_and_expect_fail "mutation: three-U+00A0 indent replaced with plain ASCII spaces" mut_replace_nbsp_with_ascii_space
 mutate_and_expect_fail "mutation: correspondence table shown unconditionally (raw_acs gate dropped)" mut_table_shown_unconditionally
+}
 
+sec_prose_rest() {
 # --- 1e. Per-ticket --no-pr parameter: prose contracts. Fixed strings on
 # purpose; they ARE the contract between the skills, lib/state.md and metadata.sh.
 np_has() { # np_has <desc> <text> <fixed-string>
@@ -815,7 +833,9 @@ dl_has "Stage 6 hands replay the captures folder" "$BUGFIX_STAGE6" '`<artifacts_
 dl_has "replay prefers the handed folder, else the new default" "$(md_section "$REPO_ROOT/skills/replay/SKILL.md" '### Step 2 - Locate')" 'the folder `/wk:bugfix` hands over, else `~/Downloads/doer/<KEY>/charles/`'
 CHANGELOG_730="$(awk '/^## 7\.30\.0/{g=1;next} g&&/^## /{exit} g' "$REPO_ROOT/CHANGELOG.md")"
 dl_has "CHANGELOG has a 7.30.0 entry naming the new folder" "$CHANGELOG_730" 'Downloads/doer'
+}
 
+sec_version() {
 # --- DOER-29: version-contract.sh on the real repo and on invented ones. ---
 VERSION_OUT="$(bash "$VERSION_CHECKER" "$REPO_ROOT" 2>&1)"
 if [ $? -eq 0 ]; then
@@ -892,7 +912,129 @@ vc_case "an empty Unreleased heading passes" 0 "0 failed" \
   'printf "\n## Unreleased\n" >> CHANGELOG.md && vc_commit change'
 vc_case "a compiled Python file needs no version" 0 "0 failed" \
   'echo x > lib/tool.pyc && git add -f lib/tool.pyc && vc_commit change'
+}
 
-echo
-echo "Results: $PASS passed, $FAIL failed"
-[ "$FAIL" -eq 0 ]
+sec_parallel() {
+# --- 1f. DOER-34: the suite runs in parallel. Stub test files around the real all.sh and
+# parallel.sh; no test here runs a real test file, so nothing can start the suite again. The
+# stubs are written with printf, so no line of this source starts with a stub function.
+PAR_DIR="$TMPDIR_TEST/par"
+mkdir -p "$PAR_DIR"
+par_stub() { # par_stub <dir> <file> <section> <body>...: one stub test file, or one more section
+  local file="$1/$2" name="$3"; shift 3
+  if [ ! -f "$file" ]; then
+    printf '%s\n' '#!/usr/bin/env bash' 'PASS=0' 'FAIL=0' \
+      'pass() { PASS=$((PASS + 1)); echo "PASS  $1"; }' 'fail() { FAIL=$((FAIL + 1)); echo "FAIL  $1"; }' \
+      'TMPDIR_TEST="$(mktemp -d "${TMPDIR:-/tmp}/doer-tests.XXXXXX")"' "trap 'rm -rf \"\$TMPDIR_TEST\"' EXIT" \
+      'here="$(cd "$(dirname "$0")" && pwd)"' > "$file"
+  fi
+  printf '%s() {\n' "$name" >> "$file"
+  printf '%s\n' "$@" '}' >> "$file"
+}
+par_suite() { # par_suite <name>: a folder with the real runner; prints it
+  mkdir -p "$PAR_DIR/$1/lib" "$PAR_DIR/$1/out" "$PAR_DIR/$1/tmp"
+  cp "$REPO_ROOT/tests/all.sh" "$PAR_DIR/$1/all.sh"
+  cp "$REPO_ROOT/tests/lib/parallel.sh" "$PAR_DIR/$1/lib/parallel.sh"
+  printf '%s\n' "$PAR_DIR/$1"
+}
+par_end() { # par_end <dir>: the last lines of every stub file
+  local file
+  for file in helpers.sh hooks.sh skills.sh; do
+    printf '%s\n' 'source "$here/lib/parallel.sh"' 'section_main "$@"' >> "$1/$file"
+  done
+}
+par_run() { # par_run <dir> [env assignments]: PAR_OUT and PAR_CODE
+  local dir="$1"; shift
+  PAR_OUT="$(env -u WK_TEST_JOBS TMPDIR="$dir/tmp" "$@" bash "$dir/all.sh" 2>&1)"
+  PAR_CODE=$?
+}
+par_is() { # par_is <desc> <expected> <actual>
+  if [ "$2" = "$3" ]; then pass "parallel: $1"; else fail "parallel: $1 (expected '$2', got '$3')"; fi
+}
+
+if [ -f "$REPO_ROOT/tests/all.sh" ] && [ -f "$REPO_ROOT/tests/lib/parallel.sh" ]; then
+  # Meeting: four sections over three files wait for each other, so one at a time never passes.
+  MEET='touch "$here/out/in-$name"; n=0; while [ "$(ls "$here/out" | grep -c "^in-")" -lt 4 ] && [ $n -lt 600 ]; do sleep 0.1; n=$((n + 1)); done'
+  SEEN='printf "%s\n%s\n" "$TMPDIR_TEST" "$(ls -d "$TMPDIR"/doer-tests.*/pool 2>/dev/null)" > "$here/out/dirs-$name"'
+  MET='[ "$(ls "$here/out" | grep -c "^in-")" -eq 4 ] && pass "met $name" || fail "met $name"'
+  D="$(par_suite meet)"
+  for spec in helpers.sh:a helpers.sh:b hooks.sh:c skills.sh:d; do
+    par_stub "$D" "${spec%:*}" "sec_${spec#*:}" "name=${spec#*:}" "$SEEN" "$MEET" "$MET"
+  done
+  par_end "$D"
+  printf '#!/bin/sh\necho 4\n' > "$D/out/getconf"; chmod +x "$D/out/getconf"
+  par_run "$D" PATH="$D/out:$PATH"
+  par_is "the sections of the three files run at the same time" "0|Results: 4 passed, 0 failed" \
+    "$PAR_CODE|$(printf '%s\n' "$PAR_OUT" | grep '^Results:')"
+  par_is "every section temp folder is under TMPDIR" "4" "$(grep -l "^$D/tmp/" "$D"/out/dirs-* | wc -l | tr -d ' ')"
+  par_is "the pool folder is under TMPDIR" "4" "$(grep -l "^$D/tmp/.*/pool$" "$D"/out/dirs-* | wc -l | tr -d ' ')"
+  par_is "no temporary folder is left behind after a pass" "" "$(ls "$D/tmp")"
+
+  # One job: the start and end log never overlaps.
+  D="$(par_suite one)"
+  LOG='echo "start $name" >> "$here/out/log"; sleep 0.2; echo "end $name" >> "$here/out/log"; pass "$name"'
+  for spec in helpers.sh:a helpers.sh:b hooks.sh:c skills.sh:d; do
+    par_stub "$D" "${spec%:*}" "sec_${spec#*:}" "name=${spec#*:}" "$LOG"
+  done
+  par_end "$D"
+  par_run "$D" WK_TEST_JOBS=1
+  par_is "WK_TEST_JOBS=1 runs one section at a time" \
+    "0|start a,end a,start b,end b,start c,end c,start d,end d," "$PAR_CODE|$(tr '\n' ',' < "$D/out/log")"
+  rm "$D/out/log"
+  printf '#!/bin/sh\necho 1\n' > "$D/out/getconf"; chmod +x "$D/out/getconf"
+  par_run "$D" PATH="$D/out:$PATH"
+  par_is "the number of sections at once follows the cores" \
+    "0|start a,end a,start b,end b,start c,end c,start d,end d," "$PAR_CODE|$(tr '\n' ',' < "$D/out/log")"
+  par_run "$D" WK_TEST_JOBS=0
+  par_is "WK_TEST_JOBS=0 is refused" "2" "$PAR_CODE"
+
+  # A failing section and one that dies before its results.
+  D="$(par_suite bad)"
+  par_stub "$D" helpers.sh sec_bad 'echo first line; sleep 0.2; fail "broken check"; echo last line'
+  par_stub "$D" hooks.sh sec_dies 'pass "before dying"; exit 3'
+  par_stub "$D" skills.sh sec_good 'echo other; pass "fine"'
+  par_end "$D"
+  par_run "$D"
+  par_is "a failing section exits 1" "1" "$PAR_CODE"
+  par_is "a failing section prints whole" "first line,FAIL  broken check,last line," \
+    "$(printf '%s\n' "$PAR_OUT" | grep -A2 '^first line$' | tr '\n' ',')"
+  par_is "a failing section is named" "yes" \
+    "$(printf '%s\n' "$PAR_OUT" | grep -q '^failed section: helpers.sh sec_bad$' && echo yes)"
+  par_is "a section that dies before its results is a named failure" "yes" \
+    "$(printf '%s\n' "$PAR_OUT" | grep -q '^FAIL  hooks.sh sec_dies -- exit 3, did not finish$' && echo yes)"
+  par_is "one total line counts the failures" "Results: 1 passed, 2 failed" "$(printf '%s\n' "$PAR_OUT" | grep '^Results:')"
+  par_is "no temporary folder is left behind after a failure" "" "$(ls "$D/tmp")"
+
+  # A file that prints while it loads, or asserts outside a section, is refused.
+  for loose in 'echo "loading"' 'pass "outside any section"'; do
+    D="$(par_suite "loose-${loose%% *}")"
+    for file in helpers.sh hooks.sh skills.sh; do par_stub "$D" "$file" sec_a 'pass a'; done
+    printf '%s\n' "$loose" >> "$D/hooks.sh"
+    par_end "$D"
+    par_run "$D"
+    par_is "a file with '${loose%% *}' outside a section is refused" "2" "$PAR_CODE"
+  done
+
+  # A section run directly still hides the session id and writes no bytecode.
+  D="$(par_suite direct)"
+  par_stub "$D" helpers.sh sec_env 'echo "seen:${CLAUDE_CODE_SESSION_ID:-unset}:${PYTHONDONTWRITEBYTECODE:-unset}"; pass env'
+  par_stub "$D" hooks.sh sec_a 'pass a'
+  par_stub "$D" skills.sh sec_a 'pass a'
+  par_end "$D"
+  par_is "a section run directly gets the same environment" "seen:unset:1" \
+    "$(env -u PYTHONDONTWRITEBYTECODE CLAUDE_CODE_SESSION_ID=abc TMPDIR="$D/tmp" bash "$D/helpers.sh" sec_env 2>&1 | grep '^seen:')"
+else
+  fail "parallel: tests/all.sh and tests/lib/parallel.sh exist"
+fi
+for file in helpers.sh hooks.sh skills.sh; do
+  par_is "$file ends in section_main" 'section_main "$@"' "$(tail -n 1 "$REPO_ROOT/tests/$file")"
+  par_is "$file has more than one section" "yes" \
+    "$([ "$(grep -E '^sec_[a-z0-9_]+\(\) \{' "$REPO_ROOT/tests/$file" | grep -vc '^sec_parallel()')" -gt 1 ] && echo yes)"
+done
+# A second definition would replace the first one and its tests would vanish with a green run.
+par_is "no section is defined twice" "" \
+  "$(grep -hoE '^sec_[a-z0-9_]+\(\)' "$REPO_ROOT"/tests/*.sh "$REPO_ROOT"/tests/lib/*.sh | sort | uniq -d)"
+}
+
+source "$REPO_ROOT/tests/lib/parallel.sh"
+section_main "$@"

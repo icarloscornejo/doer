@@ -222,9 +222,9 @@ assert_eq "the ledger gained nothing on the rerun (the union is idempotent)" "$L
 ds_new
 ds_night "$DS_DIR/n1.json" 1 0 aaaaaaaaaaaa
 mkdir -p "$DS_REPORTS"
-python3 -c 'import fcntl,sys,time; f=open(sys.argv[1],"a"); fcntl.flock(f,fcntl.LOCK_EX); print("held",flush=True); time.sleep(20)' "$DS_REPORTS/dream.lock" > "$DS_DIR/lock.out" &
+python3 -c 'import fcntl,sys,time; f=open(sys.argv[1],"a"); fcntl.flock(f,fcntl.LOCK_EX); print("held",flush=True); time.sleep(300)' "$DS_REPORTS/dream.lock" > "$DS_DIR/lock.out" &
 LOCK_PID=$!
-for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do grep -q held "$DS_DIR/lock.out" && break; sleep 0.25; done
+for _ in $(seq 1 120); do grep -q held "$DS_DIR/lock.out" && break; sleep 0.25; done
 ds_apply "$DS_DIR/n1.json"
 assert_eq "a held lock exits 0 and publishes nothing" "0 no" "$DS_EXIT $(ds_branch "$DS_DATE")"
 ds_has "and says why" "$DS_OUT" "lock"

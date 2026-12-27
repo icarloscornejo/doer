@@ -57,6 +57,8 @@ doer/
 |  |- agy-hook.sh, agy-login.sh        # agy only, wired in ./hooks.json: runs one guard, checks the login
 |- hooks.json, .antigravity-plugin/    # what agy reads (lib/engines/gemini.json; same version as the others)
 |- lessons/                            # global, cross-project
+|- tests/all.sh                        # the full suite: the sections of the three files below in one pool
+|- tests/lib/parallel.sh               # the pool; a test goes inside a sec_* function
 |- tests/helpers.sh                    # smoke tests for lib/helpers/*
 |- tests/hooks.sh                      # smoke tests for the PreToolUse guards + hooks/*-restore.py
 |- tests/skills.sh                     # meta-tests for tests/lib/{skill,helper,version}-contract.sh (real repo passes, mutations fail)

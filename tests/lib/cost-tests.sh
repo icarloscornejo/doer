@@ -75,6 +75,30 @@ is_one_object() { # <text>: exactly one JSON value and it is an object
 }
 touch_at() { touch -t "$1" "$2"; }
 
+# Used by more than one section.
+# unknown variants: every one is one valid object, exit 0, null total, a reason
+unknown_case() { # <desc> <reason-fragment-or-empty> <ticket> [record-args...]
+  local desc="$1" fragment="$2" ticket="$3"; shift 3
+  REC="$(cost_run record "$ticket" "$@")"; REC_EXIT=$?
+  assert_eq "cost record unknown ($desc): exit 0" "0" "$REC_EXIT"
+  is_one_object "$REC" && pass "cost record unknown ($desc): one valid JSON object" || fail "cost record unknown ($desc): one valid JSON object" "got: $REC"
+  assert_eq "cost record unknown ($desc): status unknown with a null total" '["unknown",null]' "$(printf '%s' "$REC" | jq -c '[.status, .total_usd]' 2>/dev/null)"
+  assert_eq "cost record unknown ($desc): scope text present" "$COST_SCOPE_TEXT" "$(printf '%s' "$REC" | jq -r '.scope' 2>/dev/null)"
+  if [ -n "$fragment" ]; then
+    assert_eq "cost record unknown ($desc): reason mentions '$fragment'" "true" \
+      "$(printf '%s' "$REC" | jq --arg f "$fragment" '(.reason | type == "string") and (.reason | contains($f))' 2>/dev/null)"
+  fi
+}
+TRICKY_REASON="it's \"quoted\" \\(env.HOME) \${x} \$(echo no)"
+price_doc() { # <ticket> <session-id>...: a tracked ticket with these registered sessions
+  local ticket="$1" sessions="[]" session_id; shift
+  for session_id in "$@"; do
+    sessions="$(printf '%s' "$sessions" | jq -c --arg id "$session_id" '. + [{id: $id, ts: "2026-01-01T00:00:00Z", usd: null}]')"
+  done
+  new_doc "$ticket" "$(jq -nc --argjson s "$sessions" '{skill_version: "7.13.3", cost_sessions: $s}')"
+}
+
+sec_cost_sampling() {
 bash -n "$COST_SH" 2>/dev/null && pass "cost.sh exists and parses" || fail "cost.sh exists and parses"
 
 # --- lookup (sample): newest file per source, positives, snapshot 0, null, dotfiles, malformed ---
@@ -290,6 +314,9 @@ printf '{"id":"older","ts":"2020-01-01T00:00:00Z","usd":1}\n' > .doer/tickets/NE
 cost_run enter NEW-2 > /dev/null
 assert_eq "cost enter: an older scratch is overwritten" "sess-A" "$(jq -r '.id' .doer/tickets/NEW-2/cost-entry.json 2>/dev/null)"
 
+}
+
+sec_cost_record() {
 # --- record: summing across sources, closing session, unknown variants ---
 cost_case
 cost_daily "$COST_STATUSLINE_CACHE_DIR" 2026-01-02 '{"s1":1.5}'
@@ -336,19 +363,6 @@ tx_line 2026-01-02T00:00:00Z a1 r1 3000000 0 0 0 m-b | tx_put proj/only.jsonl
 assert_eq "cost record: with no closing session id the saved sessions still sum from their transcripts" '["known",true]' \
   "$(cost_run record R-2b | jq -c '[.status, ((.total_usd - 3) | fabs) < 0.000000001]' 2>/dev/null)"
 
-# unknown variants: every one is one valid object, exit 0, null total, a reason
-unknown_case() { # <desc> <reason-fragment-or-empty> <ticket> [record-args...]
-  local desc="$1" fragment="$2" ticket="$3"; shift 3
-  REC="$(cost_run record "$ticket" "$@")"; REC_EXIT=$?
-  assert_eq "cost record unknown ($desc): exit 0" "0" "$REC_EXIT"
-  is_one_object "$REC" && pass "cost record unknown ($desc): one valid JSON object" || fail "cost record unknown ($desc): one valid JSON object" "got: $REC"
-  assert_eq "cost record unknown ($desc): status unknown with a null total" '["unknown",null]' "$(printf '%s' "$REC" | jq -c '[.status, .total_usd]' 2>/dev/null)"
-  assert_eq "cost record unknown ($desc): scope text present" "$COST_SCOPE_TEXT" "$(printf '%s' "$REC" | jq -r '.scope' 2>/dev/null)"
-  if [ -n "$fragment" ]; then
-    assert_eq "cost record unknown ($desc): reason mentions '$fragment'" "true" \
-      "$(printf '%s' "$REC" | jq --arg f "$fragment" '(.reason | type == "string") and (.reason | contains($f))' 2>/dev/null)"
-  fi
-}
 cost_case
 export CLAUDE_CODE_SESSION_ID=sess-A
 new_doc U-1 '{"skill_version":"7.13.0","cost_sessions":[{"id":"sess-A","ts":"t","usd":null}]}'
@@ -381,7 +395,6 @@ is_one_object "$REC" && pass "cost record: a missing ticket still prints one val
 assert_eq "cost record: a missing ticket is unknown" "unknown" "$(printf '%s' "$REC" | jq -r '.status' 2>/dev/null)"
 
 # unknown "<reason>"
-TRICKY_REASON="it's \"quoted\" \\(env.HOME) \${x} \$(echo no)"
 UNK="$(cost_run unknown "$TRICKY_REASON")"; UNK_EXIT=$?
 assert_eq "cost unknown: exit 0" "0" "$UNK_EXIT"
 is_one_object "$UNK" && pass "cost unknown: prints one valid JSON object" || fail "cost unknown: prints one valid JSON object" "got: $UNK"
@@ -588,6 +601,9 @@ REC="$(COST_RATES_FILE="$COST_ROOT/missing-rates.json" cost_run record U-6)"
 assert_eq "cost by_stage usd: an unreadable rate table leaves tokens but no usd, compaction_usd or unassigned_usd" '["unknown",100000,null,null,null,true]' \
   "$(rec_field '[.status, .by_stage["1"].input_tokens, .by_stage["1"].usd, .by_stage["1"].compaction_usd, .unassigned_usd, (.by_stage["1"] | has("usd") and has("compaction_usd"))]')"
 
+}
+
+sec_cost_pricing() {
 # =====================================================================
 # DOER-6: the cost is priced from the transcripts with a shipped rate table
 # =====================================================================
@@ -595,14 +611,6 @@ assert_eq "cost by_stage usd: an unreadable rate table leaves tokens but no usd,
 # (input/output/cache read/cache write 5m/cache write 1h); m-long has a long_prompt tier
 # above 100 prompt tokens; m-fast has fast_multiplier 2; cold_after_seconds is 120
 # (5-minute cache) and cold_after_seconds_1h is 600 (1-hour cache).
-price_doc() { # <ticket> <session-id>...: a tracked ticket with these registered sessions
-  local ticket="$1" sessions="[]" session_id; shift
-  for session_id in "$@"; do
-    sessions="$(printf '%s' "$sessions" | jq -c --arg id "$session_id" '. + [{id: $id, ts: "2026-01-01T00:00:00Z", usd: null}]')"
-  done
-  new_doc "$ticket" "$(jq -nc --argjson s "$sessions" '{skill_version: "7.13.3", cost_sessions: $s}')"
-}
-
 # AC-1: two sessions, two models, no counter source of any kind
 cost_case
 unset CLAUDE_CODE_SESSION_ID
@@ -896,6 +904,9 @@ tx_line 2026-01-01T10:00:00Z s1 r2 1 0 0 0 m-b | jq -c '.isSidechain = true' | t
 REC="$(cost_run record P-6h)"
 assert_eq "cost compaction: a main-file boundary is never paired with a subagent line (partial)" "partial" "$(rec_field '.status' | tr -d '"')"
 
+}
+
+sec_cost_close() {
 # --- close (--require 5:complete) and display (status / list) ---
 CLOSE_DOC='{"summary":"s","commit_message":"c","pr_description":"p","stages":{"5":{"completed_at":"t"}}}'
 for cost_value in '{"status":"unknown","reason":"r"}' '{"status":"known","total_usd":1}'; do
@@ -1074,6 +1085,9 @@ assert_eq "cost table: a web-search event keeps its token cost (2) and flags the
 assert_eq "cost table: the default table path works from another directory with COST_RATES_FILE and CLAUDE_PLUGIN_ROOT unset" \
   "$(jq -r '.taken_on' "$COST_RATES_REAL" 2>/dev/null)" "$(printf '%s' "$REC" | jq -r '.rates.taken_on' 2>/dev/null)"
 
+}
+
+sec_cost_context() {
 # =====================================================================
 # Inherited versus own context: per-stage request, context and cache-read split
 # =====================================================================
@@ -1544,6 +1558,9 @@ assert_eq "floor: lib/state.md documents cost.sh floor" "yes" \
 assert_eq "floor: the 7.19.0 changelog entry mentions floor" "yes" \
   "$(awk '/^## /{inside = ($2 == "7.19.0")} inside' "${REPO_ROOT}/CHANGELOG.md" | grep -qF 'floor' && echo yes || echo no)"
 
+}
+
+sec_cost_time() {
 # =====================================================================
 # DOER-1: stage completed_at comes from the clock, by_stage survives old formats
 # =====================================================================
@@ -2000,7 +2017,5 @@ new_doc PL-7 "$(pl_doc PL-7 pl-7)"
 tx_line 2026-01-01T00:01:00Z b7 rb7 10 1 0 0 m-b | tx_put proj/pl-7.jsonl
 assert_eq "cost plan: no planning at all is null" "[true,null]" "$(cost_run record PL-7 | jq -c '[has("plan"), .plan]')"
 assert_eq "cost plan: the unknown record has the key too" "[true,null]" "$(cost_run unknown "no reason" | jq -c '[has("plan"), .plan]')"
-
-unset CLAUDE_CODE_SESSION_ID COST_STATUSLINE_CACHE_DIR COST_MULTI_INSTANCE_DIR COST_PROJECTS_DIR COST_RATES_FILE MV_LOG
-cd "$JIRA_PROJECT_DIR" || exit 1
+}
 

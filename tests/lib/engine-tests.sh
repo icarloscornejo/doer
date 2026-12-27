@@ -248,7 +248,7 @@ done
 # ps that cannot run (a sandbox) says nothing about a pid: kill -0 decides.
 mkdir -p "$EG_ROOT/nops" "$EG_ROOT/nopsbin"
 printf '#!/bin/sh\nexit 126\n' > "$EG_ROOT/nopsbin/ps"; chmod +x "$EG_ROOT/nopsbin/ps"
-sleep 30 & EG_LIVE=$!
+sleep 300 & EG_LIVE=$!
 sh -c : & EG_DEAD=$!; wait "$EG_DEAD"
 (
   cd "$EG_ROOT/nops" && git init -q . && mkdir -p .doer/tickets/EG-2 .doer/tickets/EG-3

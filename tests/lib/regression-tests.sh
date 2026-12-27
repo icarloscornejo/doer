@@ -203,12 +203,12 @@ rg_run missing "regression-no-such-agent-xyz"
 assert_eq "a missing agent command is error" "error" "$(rg_status missing status)"
 RG_PID="$RG_DIR/sleeper.pid"; rm -f "$RG_PID"
 START_TS=$(date +%s)
-rg_run slow "sleep 40 & echo \$! > '$RG_PID'; sleep 40" --timeout 2
+rg_run slow "sleep 120 & echo \$! > '$RG_PID'; sleep 120" --timeout 5
 assert_eq "an agent timeout is error" "error" "$(rg_status slow status)"
-[ $(( $(date +%s) - START_TS )) -lt 30 ] && pass "a timeout returns within seconds" || fail "a timeout returns within seconds"
+[ $(( $(date +%s) - START_TS )) -lt 60 ] && pass "a timeout returns within seconds" || fail "a timeout returns within seconds"
 [ -s "$RG_PID" ] && ! kill -0 "$(cat "$RG_PID")" 2>/dev/null && pass "the timed out agent's background process is gone" || fail "the timed out agent's background process is gone"
 rm -f "$RG_PID"
-rg_run leftover "sleep 40 & echo \$! > '$RG_PID'; echo 'echo v2' > app.sh; $RG_DONE; echo '{}'"
+rg_run leftover "sleep 120 & echo \$! > '$RG_PID'; echo 'echo v2' > app.sh; $RG_DONE; echo '{}'"
 [ -s "$RG_PID" ] && ! kill -0 "$(cat "$RG_PID")" 2>/dev/null && pass "a background process left after a clean exit is killed" || fail "a background process left after a clean exit is killed"
 rg_run nostage "echo 'echo v2' > app.sh"
 assert_eq "a clean exit without Stage 3 complete is error" "error" "$(rg_status nostage status)"

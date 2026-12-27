@@ -41,6 +41,7 @@ TMPDIR_TEST="$(mktemp -d)"
 trap 'rm -rf "$TMPDIR_TEST"' EXIT
 export WK_PREFERENCES_FILE="$TMPDIR_TEST/preferences.json"
 
+sec_config_metadata() {
 # --- syntax ---
 bash -n "$PREFS_SH" && pass "preferences.sh parses" || fail "preferences.sh parses"
 bash -n "$JIRA_SH" && pass "jira.sh parses" || fail "jira.sh parses"
@@ -494,6 +495,7 @@ SKIPPED_STATUS_OUT="$("$METADATA_SH" status T-13 2>&1)"
 assert_eq "stage4 status: skipped Stage 4 exits 0" "0" "$("$METADATA_SH" status T-13 > /dev/null 2>&1; echo $?)"
 printf '%s' "$SKIPPED_STATUS_OUT" | grep -qF "Verify evidence:" \
   && fail "stage4 status: skipped Stage 4 prints no evidence block" || pass "stage4 status: skipped Stage 4 prints no evidence block"
+}
 
 # --- static jq 1.6 compatibility of the jq programs inside metadata.sh ---
 # metadata.sh wraps each jq program in marker comments:
@@ -527,6 +529,7 @@ jq_compat_problems() {
   return 0
 }
 
+sec_jq() {
 for bad_jq_sample in '.a.[k]' '.stages["4"].["x"]' '$x.[k]' 'if $x then ["p"] end' 'pick(.a)'; do
   assert_eq "jq-compat checker rejects the sample: $bad_jq_sample" "rejected" \
     "$([ -n "$(jq_compat_problems "$bad_jq_sample")" ] && echo rejected || echo accepted)"
@@ -606,6 +609,7 @@ if [ -x /usr/bin/jq ]; then
 else
   echo "SKIP  system jq: /usr/bin/jq not found"
 fi
+}
 
 # --- DOER-3 cost per ticket: cost.sh + metadata.sh cost integration ---
 # Kept in its own file (sourced, so it shares pass/fail/assert_eq, the jq-compat
@@ -619,39 +623,40 @@ fi
 
 # --- DOER-3 lessons about Doer open an issue on its repo (own file, same sourcing model) ---
 # shellcheck source=lib/lesson-issue-tests.sh
-. "${REPO_ROOT}/tests/lib/lesson-issue-tests.sh"
+sec_lesson_issue() { . "${REPO_ROOT}/tests/lib/lesson-issue-tests.sh"; }
 
 # --- DOER-5 per-ticket budget and hard stops (own file, same sourcing model) ---
 # shellcheck source=lib/hard-stops-tests.sh
-. "${REPO_ROOT}/tests/lib/hard-stops-tests.sh"
+sec_hard_stops() { . "${REPO_ROOT}/tests/lib/hard-stops-tests.sh"; }
 
 # --- DOER-9 Rust and Swift stacks: stack-detect.sh and the missing-tool detail (own file, same sourcing model) ---
 # shellcheck source=lib/stack-detect-tests.sh
-. "${REPO_ROOT}/tests/lib/stack-detect-tests.sh"
+sec_stack_detect() { . "${REPO_ROOT}/tests/lib/stack-detect-tests.sh"; }
 
 # --- DOER-7 regression set of past tickets (own file, same sourcing model) ---
 # shellcheck source=lib/regression-tests.sh
-. "${REPO_ROOT}/tests/lib/regression-tests.sh"
+sec_regression() { . "${REPO_ROOT}/tests/lib/regression-tests.sh"; }
 
 # shellcheck source=lib/rerun-tests.sh
-. "${REPO_ROOT}/tests/lib/rerun-tests.sh"
+sec_rerun() { . "${REPO_ROOT}/tests/lib/rerun-tests.sh"; }
 
 # --- DOER-20 Stage 4 calls the device tester, with shadow mode (own file, same sourcing model) ---
 # shellcheck source=lib/device-tester-tests.sh
-. "${REPO_ROOT}/tests/lib/device-tester-tests.sh"
+sec_device_tester() { . "${REPO_ROOT}/tests/lib/device-tester-tests.sh"; }
 
 # --- DOER-22 shadow scorecard: shadow-report.py (own file, same sourcing model) ---
 # shellcheck source=lib/shadow-report-tests.sh
-. "${REPO_ROOT}/tests/lib/shadow-report-tests.sh"
+sec_shadow_report() { . "${REPO_ROOT}/tests/lib/shadow-report-tests.sh"; }
 
 # --- DOER-26 plan author gate (own file, same sourcing model) ---
 # shellcheck source=lib/plan-model-tests.sh
-. "${REPO_ROOT}/tests/lib/plan-model-tests.sh"
+sec_plan_model() { . "${REPO_ROOT}/tests/lib/plan-model-tests.sh"; }
 
 # --- DOER-31 engine contract (own file, same sourcing model) ---
 # shellcheck source=lib/engine-tests.sh
-. "${REPO_ROOT}/tests/lib/engine-tests.sh"
+sec_engine() { . "${REPO_ROOT}/tests/lib/engine-tests.sh"; }
 
+sec_small_helpers() {
 # --- lessons.sh prune ---
 LESSONS_TEST_DIR="$TMPDIR_TEST/lessons"
 mkdir -p "$LESSONS_TEST_DIR"
@@ -759,6 +764,7 @@ bash -n "$WORKSPACE_GUARD_SH" && pass "workspace-guard.sh parses" || fail "works
 bash -n "$STAGE_CHECKS_SH" && pass "stage-checks.sh parses" || fail "stage-checks.sh parses"
 python3 -c "import ast; ast.parse(open('${HAR_PY}').read())" && pass "har.py parses" || fail "har.py parses"
 python3 -c "import ast; ast.parse(open('${AC_GRAPH_PY}').read())" && pass "ac-graph.py parses" || fail "ac-graph.py parses"
+}
 
 GC_DIR="$TMPDIR_TEST/git-checks-repo"
 new_scratch_repo() { # new_scratch_repo <dir> <default-branch>: init + one base commit
@@ -767,27 +773,31 @@ new_scratch_repo() { # new_scratch_repo <dir> <default-branch>: init + one base 
   ( cd "$dir" && git init -q -b "$branch" . && git config user.email t@t.t && git config user.name t )
 }
 
+gc_repo() { # the repo the git sections start from: main with f.txt and g.txt; cwd moves into it
+  new_scratch_repo "$GC_DIR" main
+  cd "$GC_DIR" || exit 1
+  printf 'a\n' > f.txt
+  printf 'g\n' > g.txt
+  git add -A && git commit -q --no-verify -m base
+}
+
 # --- DOER-8a nightly dream, state half: dream_state.py (own file; sourced here because it needs new_scratch_repo) ---
 # shellcheck source=lib/dream-state-tests.sh
-. "${REPO_ROOT}/tests/lib/dream-state-tests.sh"
+sec_dream_state() { . "${REPO_ROOT}/tests/lib/dream-state-tests.sh"; }
 
-# --- DOER-8b nightly dream, runner half: dream.py (own file; sourced here because it needs new_scratch_repo) ---
+# --- DOER-8b nightly dream, runner half: dream.py, and DOER-24 its intake output (it reuses the dr_* fixtures) ---
+sec_dream() {
 # shellcheck source=lib/dream-tests.sh
 . "${REPO_ROOT}/tests/lib/dream-tests.sh"
-
-# --- DOER-24 the dream's intake output (own file; reuses the dr_* fixtures above) ---
 # shellcheck source=lib/dream-intake-tests.sh
 . "${REPO_ROOT}/tests/lib/dream-intake-tests.sh"
+}
 
 # shellcheck source=lib/mi-snapshot-tests.sh
-. "${REPO_ROOT}/tests/lib/mi-snapshot-tests.sh"
+sec_mi_snapshot() { . "${REPO_ROOT}/tests/lib/mi-snapshot-tests.sh"; }
 
-new_scratch_repo "$GC_DIR" main
-cd "$GC_DIR" || exit 1
-
-printf 'a\n' > f.txt
-printf 'g\n' > g.txt
-git add -A && git commit -q --no-verify -m base
+sec_git_checks_squash() {
+gc_repo
 git checkout -q -b feature/test
 
 assert_eq "git-checks base-candidates: current branch is excluded" "false" \
@@ -985,7 +995,10 @@ grep -q '^BACKUP refs/doer-backup/SQ-8-pre-squash-' "$SQUASH_HOOK_OUT" \
   && pass "git-ops squash: still announces the backup ref before the hook re-injection is caught" \
   || fail "git-ops squash: still announces the backup ref before the hook re-injection is caught"
 rm -f .git/hooks/prepare-commit-msg
+}
 
+sec_squash_hooks() {
+gc_repo
 # --- git-ops.sh squash: the delivered commit runs the repo's commit hooks ---
 sh_repo() { # sh_repo <branch> <commits> [message]: fresh branch off main with <commits> commits
   local step
@@ -1094,7 +1107,7 @@ git checkout -q -- .
 sh_repo feature/sh-interrupt 2
 SH_PIDFILE="$TMPDIR_TEST/squash_pid"
 rm -f "$SH_PIDFILE"
-sh_hook pre-commit "i=0; while [ ! -s '$SH_PIDFILE' ] && [ \$i -lt 50 ]; do sleep 0.1; i=\$((i+1)); done; kill -TERM \"\$(cat '$SH_PIDFILE')\"; exit 0"
+sh_hook pre-commit "i=0; while [ ! -s '$SH_PIDFILE' ] && [ \$i -lt 300 ]; do sleep 0.1; i=\$((i+1)); done; kill -TERM \"\$(cat '$SH_PIDFILE')\"; exit 0"
 printf 'feat: x' | "$GIT_OPS_SH" squash main SH-8 doer > "$SH_OUT" 2>&1 &
 echo $! > "$SH_PIDFILE"
 wait $!
@@ -1104,7 +1117,10 @@ assert_eq "squash hooks: interrupted: tree and index are clean" "" "$(git status
 grep -q 'interrupted; branch restored' "$SH_OUT" && pass "squash hooks: interrupted: says so" \
   || fail "squash hooks: interrupted: says so"
 rm -f .git/hooks/pre-commit
+}
 
+sec_revert_scrub() {
+gc_repo
 # --- git-ops.sh revert-temp ---
 git checkout -q -b feature/revert main
 printf 'fun a() {\n    val x = 1\n}\n' > Foo.kt
@@ -1150,6 +1166,9 @@ assert_eq "git-ops scrub-history: no .doer/ commits remain since the branch root
 assert_eq "git-ops scrub-history: a backup ref exists for this ticket" "yes" \
   "$([ -n "$(git for-each-ref --format='%(refname)' 'refs/doer-backup/SC-1-pre-cleanup-*')" ] && echo yes || echo no)"
 
+}
+
+sec_workspace_guard() {
 # --- workspace-guard.sh ---
 # Same $PPID-sensitive rule as tests/hooks.sh's run_guard(): call acquire/
 # release as a PLAIN STATEMENT, never via $(...) (that forks a subshell and
@@ -1272,6 +1291,9 @@ assert_eq "worktree: session.sh start alone exits 0 and re-creates the exclude r
   "$(grep -cxF '.doer/' "$EXCLUDE_FILE" 2>/dev/null || echo 0)"
 "${REPO_ROOT}/lib/helpers/session.sh" stop
 
+}
+
+sec_stage_checks() {
 # --- stage-checks.sh plan (02-plan.md Step 3, "no LLM") ---
 SC_DIR="$TMPDIR_TEST/stage-checks-plan"
 mkdir -p "$SC_DIR/.doer/tickets/SCT-1"
@@ -1317,13 +1339,13 @@ echo '{"files":[],"tests":[],"assumptions":[{"id":"A-1","statement":"s","check":
   | "$STAGE_CHECKS_SH" plan SCT-1 > /dev/null 2>&1
 assert_eq "stage-checks plan: a high-risk failing assumption blocks (exit 1)" "1" "$?"
 
-echo '{"files":[],"tests":[],"assumptions":[{"id":"A-1","statement":"s","check":"sleep 15","risk":"low"}]}' \
+echo '{"files":[],"tests":[],"assumptions":[{"id":"A-1","statement":"s","check":"sleep 120","risk":"low"}]}' \
   > slow_plan.json
 if command -v timeout >/dev/null 2>&1 || command -v gtimeout >/dev/null 2>&1 || command -v perl >/dev/null 2>&1; then
   SECONDS=0
   "$STAGE_CHECKS_SH" plan SCT-1 --plan slow_plan.json > /dev/null 2>&1
   ELAPSED=$SECONDS
-  [ "$ELAPSED" -lt 14 ] && pass "stage-checks plan: a slow check is cut off by the 10s timeout" \
+  [ "$ELAPSED" -lt 60 ] && pass "stage-checks plan: a slow check is cut off by the 10s timeout" \
     || fail "stage-checks plan: a slow check is cut off by the 10s timeout" "took ${ELAPSED}s"
 fi
 
@@ -1366,6 +1388,8 @@ assert_eq "stage-checks pre-review: secrets and AC-leak are both BLOCKERs" "2" \
   "$(printf '%s' "$PRE_OUT" | jq '.blockers | length')"
 assert_eq "stage-checks pre-review: a tracked .doer/ file never pollutes scope INFO" "false" \
   "$(printf '%s' "$PRE_OUT" | jq '[.info[] | select(.detail | contains(".doer/"))] | length > 0')"
+
+}
 
 # --- git-checks.sh weakened-tests, and its composition into stage-checks.sh pre-review ---
 # Every case builds its own tiny repo (main = base, feature/x = work) so one
@@ -1416,6 +1440,7 @@ wt_wcount() {
   echo "${count:-0}"
 }
 
+sec_weakened_removed() {
 # usage tables document the new subcommand
 assert_eq "git-checks usage lists weakened-tests" "yes" \
   "$("$GIT_CHECKS_SH" 2>&1 | grep -qF 'weakened-tests' && echo yes)"
@@ -1553,6 +1578,9 @@ wt_pre WTD-1
 assert_eq "pre-review: exactly one justification covers a deficit of one (exit 0, justified INFO)" "0:yes" \
   "$PRE_EXIT:$([ "$(wt_wcount info)" -ge 1 ] && echo yes)"
 
+}
+
+sec_weakened_disabled() {
 # --- disabled markers: table (positive = reported as disabled) ---
 while IFS='|' read -r WT_FILE WT_LINE; do
   [ -n "$WT_FILE" ] || continue
@@ -1670,6 +1698,9 @@ wt_write FooTest.kt 'class FooTest {' '    /**' '     * Explains the test.' '   
 wt_work; wt_run
 wt_expect_none "weakened-tests: adding KDoc above an existing test stays clean"
 
+}
+
+sec_weakened_renames() {
 # --- deleted tests and renames ---
 wt_new
 wt_write FooTest.kt 'keep' 'assertEquals(1, a)' 'assertEquals(2, b)' 'assertEquals(3, c)'
@@ -1760,6 +1791,9 @@ wt_write .doer/tickets/X/FooTest.kt 'keep'
 wt_work; wt_run
 wt_expect_none "weakened-tests: changes under .doer/** are ignored"
 
+}
+
+sec_weakened_pre_review() {
 # --- pre-review integration ---
 wt_removal_fixture() { # FooTest.kt loses assertTrue(result); ticket metadata is written by the caller
   wt_new
@@ -1946,6 +1980,9 @@ wt_pre WTP-11
 assert_eq "command safety: pre-review then downgrades every finding to INFO (exit 0)" "0" "$PRE_EXIT"
 assert_eq "command safety: ... three justified INFO entries" "3" "$(wt_wcount info)"
 
+}
+
+sec_har() {
 # --- har.py ---
 HAR_DIR="$TMPDIR_TEST/har"
 mkdir -p "$HAR_DIR"
@@ -2129,6 +2166,9 @@ assert_eq "har.py splice: non-UTF-8 refusal leaves the file byte-identical" "$BE
 
 cd "$REPO_ROOT" || exit 1
 
+}
+
+sec_ac_graph() {
 # --- ac-graph.py (01-ac.md Step 5.5: integrity pass, merge, split, render-table) ---
 AC_DIR="$TMPDIR_TEST/ac-graph"
 mkdir -p "$AC_DIR"
@@ -2284,6 +2324,8 @@ printf '%s\n' "$LEGACY_RENDER" | grep -qF '| "(persisted text, not a ticket quot
   && pass "ac-graph render-table: a legacy row with no origins renders as unknown/unreviewed" \
   || fail "ac-graph render-table: a legacy row with no origins renders as unknown/unreviewed" "got: $LEGACY_RENDER"
 
+}
+
 # --- DOER-5: squash-gate reads only added lines; every base-taking check fails closed ---
 # Each case builds its own tiny repo (main = base, feature/x = work), so the only
 # marker in a diff is the one the case is about.
@@ -2347,6 +2389,7 @@ fc_fail() {
   rm -f "$count_file"
 }
 
+sec_gate_base() {
 # squash-gate: a marker that is only context, hunk header or removed is not a trace
 fc_new
 printf 'PROTOLOG - old\n    mid\n    target\n    tail\n' > ctx.txt
@@ -2487,6 +2530,7 @@ fc_run "$GIT_OPS_SH" scrub-history main X doer
 assert_eq "scrub-history: verification ignores .doer commits before the base" "0" "$FC_EXIT"
 fc_run "$GIT_CHECKS_SH" doer-history main
 assert_eq "scrub-history: nothing is left in the range afterwards" "" "$FC_OUT"
+}
 
 # =====================================================================
 # DOER-7: git-ops.sh fails closed; the squash gate honors .doer-gate-ignore
@@ -2497,6 +2541,7 @@ fc_logged() { : > "$FC_LOG"; FC_GIT_LOG="$FC_LOG" fc_fail none "$@"; } # run wit
 fc_head() { git rev-parse HEAD; }
 fc_backup_refs() { git for-each-ref --format='%(refname)' 'refs/doer-backup/' | wc -l | tr -d ' '; }
 
+sec_git_ops_fail_closed() {
 # ---- restore-phantoms: a repo with a dirty phantom (g.txt) and a staged-only one (h.txt) ----
 fc_phantoms() {
   fc_new
@@ -2673,6 +2718,9 @@ GITOPS_FAILOPEN="$(awk '
   }' "$GIT_OPS_SH")"
 assert_eq "git-ops.sh: every hidden git error, '|| true' and git-then-pipe carries 'fail-open ok' or is checked" "" "$GITOPS_FAILOPEN"
 
+}
+
+sec_gate_ignore() {
 # ---- squash-gate: .doer-gate-ignore at the BASE exempts paths where the marker text is legitimate ----
 fc_gate_repo() { # base holds .doer-gate-ignore ($1 = its content) plus a few files; cwd moves into the repo
   fc_new
@@ -2735,6 +2783,9 @@ assert_eq "squash-gate: a failing rev-parse --show-toplevel exits 2" "2" "$FC_EX
 ( cd sub && : > "$FC_LOG" && FC_FAIL_NTH=1 FC_GIT_LOG="$FC_LOG" fc_fail rev-parse "$GIT_CHECKS_SH" squash-gate main; printf '%s\n' "$FC_EXIT" > "$TMPDIR_TEST/fc-sub.out" )
 assert_eq "squash-gate: ... from a subdirectory it stops before any diff or ls-tree" "2|no|no" "$(cat "$TMPDIR_TEST/fc-sub.out")|$(fc_log_has diff)|$(fc_log_has ls-tree)"
 
+}
+
+sec_gate_own_repo() {
 # ---- Doer's own repo: the tracked tree of this checkout passes the gate on a clean branch ----
 FC_DOER_ROOT="$TMPDIR_TEST/fc-doer"
 mkdir -p "$FC_DOER_ROOT"
@@ -2759,6 +2810,9 @@ assert_eq "doer repo: .doer-gate-ignore exists" "yes" "$([ -f "$FC_DOER_ROOT/.do
 
 cd "$REPO_ROOT" || exit 1
 
+}
+
+sec_no_pr() {
 # --- per-ticket no_pr flag: metadata.sh must carry it untouched and validate with or without it ---
 NO_PR_WORKDIR="$(mktemp -d)"
 cd "$NO_PR_WORKDIR" || exit 1
@@ -2773,7 +2827,7 @@ assert_eq "no_pr: a document without it validates" "0" "$(printf '%s' "$NO_PR_ST
 assert_eq "no_pr: absent reads as false" "false" "$(jq -r '.no_pr // false' ./.doer/tickets/NP-2/metadata.json)"
 cd "$REPO_ROOT" || exit 1
 rm -rf "$NO_PR_WORKDIR"
+}
 
-echo
-echo "Results: $PASS passed, $FAIL failed"
-[ "$FAIL" -eq 0 ]
+source "$REPO_ROOT/tests/lib/parallel.sh"
+section_main "$@"

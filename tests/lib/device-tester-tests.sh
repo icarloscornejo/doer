@@ -236,7 +236,7 @@ assert_eq "integration: the record lands in bugfix.json in one write" "0|PASS|co
 # DOER-25: the entry gate holds Stage 4 until the shadow tester has left its record
 # (stage-checks.sh transition entry: shadow_pending; device-tester.sh shadow-missing)
 # =====================================================================
-export WK_NOW="$((HS_T0 + 600))"  # the fixture is dated 2026-12-01: pin the clock so the budget gate stays clear
+export WK_NOW="$(jq -n '"2026-12-01T00:10:00Z" | fromdate')"  # the fixture is dated 2026-12-01: pin the clock so the budget gate stays clear
 dt_gate() { # dt_gate <name> [<run-rules line>...]: a ticket at current_stage 4 with the shadow options set
   dt_new "$1"; shift
   printf '%s\n' 'skip_stages: [4]' 'device_tester_shadow: true' "$@" >> .doer/tickets/DT-1/run-rules.md

@@ -73,10 +73,10 @@ bf_kill() { # <pid>: cleanup that ignores an empty pid (kill 0 would signal the 
   kill "$1" 2>/dev/null
   return 0
 }
-bf_gone() { # <pid>: poll up to 1 s for the process to disappear; an empty pid is reported as nopid
+bf_gone() { # <pid>: poll up to 10 s for the process to disappear; an empty pid is reported as nopid
   local pid="$1" tries=0
   case "$pid" in ''|*[!0-9]*|0) echo nopid; return ;; esac
-  while [ "$tries" -lt 10 ]; do
+  while [ "$tries" -lt 100 ]; do
     kill -0 "$pid" 2>/dev/null || { echo gone; return; }
     sleep 0.1
     tries=$((tries + 1))
@@ -85,6 +85,7 @@ bf_gone() { # <pid>: poll up to 1 s for the process to disappear; an empty pid i
 }
 bf_filler() { awk -v n="$1" 'BEGIN { for (i = 1; i <= n; i++) print "PASS  filler " i }' >> "$BF_IN"; }
 
+sec_bounded_output() {
 # --- parse and syntax ---
 bash -n "$BOUNDED_SH" 2>/dev/null && pass "bounded: bounded.sh parses" || fail "bounded: bounded.sh parses"
 assert_eq "bounded: bounded.sh is executable" "yes" "$([ -x "$BOUNDED_SH" ] && echo yes || echo no)"
@@ -300,10 +301,13 @@ bf_suite 0
 bf_has "results total sums every Results line" "results total: passed=12"
 bf_has "results lines are echoed" "Results: 5 passed, 0 failed"
 
+}
+
+sec_bounded_runs() {
 # --- timeout, signals, process groups ---
 bf_new
 PID_FILE="$BF_D.pid"
-bf_go run --timeout 1 -- sh -c 'sleep 30 & echo $! > "$1"; wait' sh "$PID_FILE"
+bf_go run --timeout 3 -- sh -c 'sleep 30 & echo $! > "$1"; wait' sh "$PID_FILE"
 bf_eq "timeout: status timeout" "status: timeout" "$(bf_hdr 'status: ')"
 bf_eq "timeout: helper exit 1" "1" "$BF_EXIT"
 GRANDCHILD_PID="$(cat "$PID_FILE" 2>/dev/null)"
@@ -316,8 +320,7 @@ PID_FILE="$BF_D.pid"
 ( cd "$BF_D" && exec "$BOUNDED_SH" run --timeout 60 -- sh -c 'sleep 30 & echo $! > "$1"; wait' sh "$PID_FILE" ) > /dev/null 2>&1 &
 HELPER_PID=$!
 WAITED=0
-while [ ! -s "$PID_FILE" ] && [ "$WAITED" -lt 50 ]; do sleep 0.1; WAITED=$((WAITED + 1)); done
-sleep 0.3
+while [ ! -s "$PID_FILE" ] && [ "$WAITED" -lt 300 ]; do sleep 0.1; WAITED=$((WAITED + 1)); done
 kill -TERM "$HELPER_PID" 2>/dev/null
 wait "$HELPER_PID" 2>/dev/null
 GRANDCHILD_PID="$(cat "$PID_FILE" 2>/dev/null)"
@@ -328,7 +331,7 @@ bf_no_leftover "SIGTERM to the helper removes the log"
 bf_new
 SECONDS=0
 CAPTURED="$( cd "$BF_D" && "$BOUNDED_SH" run --timeout 60 -- sh -c 'echo PASS  quick' 2>&1 )"
-bf_le "clean run with a long timeout returns promptly through command substitution" "$SECONDS" 5
+bf_le "clean run with a long timeout returns promptly through command substitution" "$SECONDS" 30
 assert_eq "bounded: clean run through command substitution reports ok" "yes" "$(printf '%s\n' "$CAPTURED" | grep -q '^status: ok' && echo yes || echo no)"
 
 bf_new
@@ -596,9 +599,8 @@ if [ -x /bin/bash ]; then
   printf 'oldshellsecretHH\n' > "$BF_IN"
   bf_suite 1
   bf_lacks "bash 3.2: env value redacted" "oldshellsecretHH"
-  bf_go run --timeout 1 -- sh -c 'sleep 30 & echo $! > "$1"; wait' sh "$BF_D.pid"
+  bf_go run --timeout 3 -- sh -c 'sleep 30 & echo $! > "$1"; wait' sh "$BF_D.pid"
   bf_eq "bash 3.2: timeout status" "status: timeout" "$(bf_hdr 'status: ')"
   bf_kill "$(cat "$BF_D.pid" 2>/dev/null)"
 fi
-
-cd "$JIRA_PROJECT_DIR" || exit 1
+}

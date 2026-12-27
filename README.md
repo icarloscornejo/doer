@@ -211,8 +211,14 @@ Run `git fetch origin`, then the tests. They fail when a version is missing and
 say which one comes next:
 
 ```bash
-bash tests/helpers.sh && bash tests/hooks.sh && bash tests/skills.sh
+bash tests/all.sh
 ```
+
+It runs every section of the three files at the same time, one per core
+(`WK_TEST_JOBS=4 bash tests/all.sh` to use fewer). Each file also runs alone
+(`bash tests/hooks.sh`), and so does one section of it
+(`bash tests/hooks.sh --list`, then `bash tests/hooks.sh sec_codex`). A new test
+goes inside a `sec_*` function and owns its folder, files and ports.
 
 ## Learn more
 

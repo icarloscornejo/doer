@@ -37,7 +37,7 @@ echo \$\$ > "\$D/stub.pid"
 printf '%s\n' "CALL \$n" "\$@" >> "\$D/argv.log"
 cat > "\$D/stdin.\$n"
 env | sort > "\$D/env.\$n"
-[ -f "\$D/sleep" ] && sleep 5
+[ -f "\$D/sleep" ] && sleep 60
 [ -f "\$D/exit" ] && exit \$(cat "\$D/exit")
 if grep -q '^ROLE: organizer' "\$D/stdin.\$n"; then role=organizer; else role=analyzer; fi
 f="\$D/replies/\$role.\$n.out"; [ -f "\$f" ] || f="\$D/replies/\$role.out"
@@ -391,9 +391,9 @@ dr_has "and tells to rerun that date" "$DR_OUT" "rerun with --date"
 
 dr_new; dr_tx t1 "2026-11-30T10:00:00Z" "hello" "world"
 mkdir -p "$DR_HOME/wk/dreams"
-python3 -c 'import fcntl,sys,time; f=open(sys.argv[1],"a"); fcntl.flock(f,fcntl.LOCK_EX); print("held",flush=True); time.sleep(20)' "$DR_HOME/wk/dreams/dream.lock" > "$DR_DIR/lock.out" &
+python3 -c 'import fcntl,sys,time; f=open(sys.argv[1],"a"); fcntl.flock(f,fcntl.LOCK_EX); print("held",flush=True); time.sleep(300)' "$DR_HOME/wk/dreams/dream.lock" > "$DR_DIR/lock.out" &
 LOCK_PID=$!
-for _ in $(seq 1 20); do grep -q held "$DR_DIR/lock.out" && break; sleep 0.25; done
+for _ in $(seq 1 120); do grep -q held "$DR_DIR/lock.out" && break; sleep 0.25; done
 DR_AUDIT_ROOTS="$DR_HOME/projects"; dr_run
 assert_eq "a held lock exits 0 with no call and no transcript read" "0 0 no" "$DR_EXIT $(dr_calls) $(dr_marker)"
 dr_run --dry-run; dr_has "a dry run takes no lock and still selects" "$DR_OUT" "units: transcripts=1"
@@ -408,9 +408,9 @@ assert_eq "after it is gone the rerun of that date tallies the unit again" "0 ye
 dr_new; dr_tx t1 "2026-11-30T10:00:00Z" "hello" "world"; touch "$DR_DIR/sleep"; dr_envargs
 ( cd "$DR_DIR" && exec env -i "${DR_ENV[@]}" python3 "$DREAM_PY" --repo "$DR_REPO" --date "$DR_DATE" > "$DR_DIR/term.out" 2>&1 ) &
 TERM_PID=$!
-for _ in $(seq 1 40); do [ -s "$DR_DIR/stub.pid" ] && break; sleep 0.25; done
+for _ in $(seq 1 120); do [ -s "$DR_DIR/stub.pid" ] && break; sleep 0.25; done
 kill -TERM "$TERM_PID" 2>/dev/null; wait "$TERM_PID" 2>/dev/null; TERM_EXIT=$?
-sleep 0.5
+for _ in $(seq 1 120); do kill -0 "$(cat "$DR_DIR/stub.pid")" 2>/dev/null || break; sleep 0.25; done
 assert_eq "SIGTERM ends the run, kills the stub and publishes nothing" "started yes no no" "$([ -s "$DR_DIR/stub.pid" ] && echo started) $([ "$TERM_EXIT" -ne 0 ] && echo yes || echo no) $(kill -0 "$(cat "$DR_DIR/stub.pid")" 2>/dev/null && echo yes || echo no) $(dr_branch "$DR_DATE")"
 
 # --- privacy: hostile analyzer and organizer replies, the branch IS created ---
