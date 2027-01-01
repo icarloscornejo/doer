@@ -137,8 +137,7 @@ case "$CMD" in
       echo "SKIP: 1 commit"
       exit 0
     fi
-    # A single commit is re-created the same way, not amended: it was made with
-    # hooks skipped, and during an amend a hook sees an empty staged diff. It
+    # A single commit is re-created the same way, not amended: during an amend a hook sees an empty staged diff. It
     # keeps its own author and, without --lint, its own message.
     LAST_MSG=""
     if [ "$COUNT" -eq 1 ]; then
@@ -165,7 +164,7 @@ case "$CMD" in
     }
     trap 'restore_branch interrupted' INT TERM HUP
     git reset --soft "$BASE" || fail_after_backup reset
-    # The delivered commit runs the repo's hooks, unlike the per-stage ones.
+    # The delivered commit runs the repo's hooks.
     printf '%s\n' "$CLEAN_MSG" | git commit -F - \
       || restore_branch "commit refused by a commit hook or by git (output above)"
     trap - INT TERM HUP

@@ -2,6 +2,12 @@
 
 All notable changes to the Doer Work Kit. Follows SemVer. History for 1.x through 6.9.0 is archived at [`docs/CHANGELOG-archive-6x.md`](./docs/CHANGELOG-archive-6x.md).
 
+## 7.44.1
+
+### Fixed
+
+- **The commits of the stages run the commit hooks of the repo (DOER-35).** `/wk:doer` and `/wk:bugfix` used `--no-verify` until the final squash, and the guard refused a commit without it. Now the guard refuses a commit that skips the hooks (`--no-verify`, `-n`, `core.hooksPath` in the command) in Claude Code, Codex and agy, and says how to commit instead. After each commit the session checks that it exists and fixes what a hook refused. Failing tests that a hook refuses stay staged and go in with the implementation. Only the `[TEMP]` commits of protologs and replay still skip the hooks. In Codex the check of each turn is now `git commit --no-verify --dry-run`. A repo without commit hooks sees no change.
+
 ## 7.44.0
 
 ### Added

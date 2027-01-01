@@ -29,8 +29,9 @@ Full schemas live in [`lib/state.md`](../lib/state.md).
 
 ## Design notes
 
-- **One branch, one ticket.** Intermediate commits use `--no-verify`; the final
-  squash runs your repo's commit hooks. The kit never pushes.
+- **One branch, one ticket.** Every commit runs your repo's commit hooks, the
+  step commits and the final squash. Only the `[TEMP]` debug commits skip them,
+  and those are reverted before delivery. The kit never pushes.
 - **Orchestrator is the sole voice.** Sub-agents write artifacts and return
   JSON; only the orchestrator talks to you.
 - **No hidden state.** Everything lives on disk; closing the session is

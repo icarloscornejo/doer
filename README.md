@@ -232,4 +232,4 @@ goes inside a `sec_*` function and owns its folder, files and ports.
 
 ---
 
-<p align="center"><sub>Plugin version 7.44.0. MIT licensed.</sub></p>
+<p align="center"><sub>Plugin version 7.44.1. MIT licensed.</sub></p>

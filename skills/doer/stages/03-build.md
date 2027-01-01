@@ -19,9 +19,11 @@ Write the tests and the code yourself in this session, by steps 1 and 2.
 
 Commit the tests:
 ```bash
-git add -A && git commit --no-verify -m "doer(<TICKET-ID>): BDD scenarios + failing tests"
+git add -A && git commit -m "doer(<TICKET-ID>): BDD scenarios + failing tests"
 ```
 (code-first mode: no commit here, step 2's commit covers the tests too.)
+
+After every commit of this stage, check that it exists and act on a hook that refused it (Core Principle 6). If the hook refused this one because the new tests fail, leave them staged and go to step 2: the implementation commit takes both. Add one line to `metadata.changelog` saying so.
 
 **2. Code.** Rules:
 
@@ -35,7 +37,7 @@ git add -A && git commit --no-verify -m "doer(<TICKET-ID>): BDD scenarios + fail
 
 Commit once the suite is green:
 ```bash
-git add -A && git commit --no-verify -m "doer(<TICKET-ID>): implementation (BDD green)"
+git add -A && git commit -m "doer(<TICKET-ID>): implementation (BDD green)"
 ```
 (code-first mode: `"doer(<TICKET-ID>): regression tests + implementation (direct)"`, covering both the tests and the code in one commit since they were written together.)
 
@@ -75,7 +77,7 @@ One combined fixer-reviewer `cap:subagent` per `lib/loop.md` (prior findings inl
 
 Commit after each iteration's fixes, only if the fixer changed anything:
 ```bash
-git add -A && git commit --no-verify -m "doer(<TICKET-ID>): address code review"
+git add -A && git commit -m "doer(<TICKET-ID>): address code review"
 ```
 No changes to commit (the reviewer had nothing left to flag) → skip, no empty commit.
 
@@ -83,7 +85,7 @@ No changes to commit (the reviewer had nothing left to flag) → skip, no empty 
 
 1. If anything is left uncommitted (a stray edit outside the iteration loop), commit it as a straggler:
    ```bash
-   git add -A && git commit --no-verify -m "doer(<TICKET-ID>): address code review"
+   git add -A && git commit -m "doer(<TICKET-ID>): address code review"
    ```
 2. Read `"${DOER_ROOT}/lib/helpers/stage-checks.sh" options "<TICKET-ID>"`. With `pre_review_is_gate: true` and a `test_command`, skip this item: the final-HEAD `pre-review` of item 3 is the one suite run. With a `gate_lock`, the command below becomes `bounded.sh run --timeout 540 -- sh -c '<gate_lock> "$@"' _ sh -c '<metadata.test_command>'`, and exit code 75 (the lock gave up waiting) is treated like `timeout`, never as a failed suite. Otherwise run the full suite once more if anything changed since the last green run, through the bounded helper: `${DOER_ROOT}/lib/helpers/bounded.sh run --timeout 540 -- sh -c '<metadata.test_command>'` (write each `'` inside the command as `'\''`), with the Bash tool timeout set to 600000 ms. It prints at most 55 lines plus a FAIL section of at most 16,000 characters, total at most 27,000 characters; when the FAIL section does not fit, the `fails:` line says so and the full list is in `.doer/bounded-fails.txt`, which you Read with offset and limit. Act on `status:`: `ok` continues; `failed` re-enters the loop, do not advance; `timeout`, `error` or helper exit 2 are reported to the dev and the stage stops (never green, never a loop iteration). The tail is the raw last log lines, and a failure shape the helper does not recognize shows as `fails: unparsed` with that tail and the exit code. `last_green_test_command` is the raw `metadata.test_command`, never the `bounded.sh` wrapper. After each bounded run, before acting on `status:`, run the gate-check for the gate `suite` (`transition "<TICKET-ID>" suite`, adding `--failed suite` only when `status:` is `failed`).
 3. Require a clean `pre-review` on the final HEAD (after any straggler commit; this also covers the one-more-iteration option and `RETURN_TO_BUILD` re-entry). A BLOCKER re-enters the loop, except: when `loop_outcome` is `accepted_with_residuals` the final-HEAD BLOCKERs are recorded as residuals instead of re-entering the loop, and re-entry after iteration 3 goes to the max-iteration escape hatch, never a 4th automatic iteration, so pre-existing lint failures or untouched planned files cannot deadlock the stage, unless the same check has failed 3 times in a row, which stops the run (hard stop) before the hatch is offered.

@@ -6,8 +6,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "${CLAUDE_PLUGIN_ROOT}/hooks/git-commit-no-verify-guard.sh",
-            "if": "Bash(git commit*)"
+            "command": "${CLAUDE_PLUGIN_ROOT}/hooks/git-commit-no-verify-guard.sh"
           },
           {
             "type": "command",

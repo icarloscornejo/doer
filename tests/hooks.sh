@@ -467,7 +467,7 @@ SZ=$(guard_out_size "$DIR/out_nomark2.txt")
 assert_eq "replay-temp-commit-integrity-guard.sh is silent with no live session marker" "0" "$SZ"
 
 run_guard "$GIT_COMMIT_GUARD" \
-  'git commit -m \"no marker, bare commit\"' \
+  'git commit -n -m \"no marker, bare commit\"' \
   "$DIR/out_nomark3.txt"
 SZ=$(guard_out_size "$DIR/out_nomark3.txt")
 assert_eq "git-commit-no-verify-guard.sh is silent with no live session marker" "0" "$SZ"
@@ -492,16 +492,16 @@ guard_case allow "squash pipe with an absolute path and a multiline message" \
 guard_case allow "squash pipe with the repo-relative path and a single-quoted message" \
   "printf '%s' 'fix: \$(git commit) is text here' | lib/helpers/git-ops.sh $SQ_ARGS"
 guard_case deny "an expansion in the path" \
-  "printf '%s' 'x' | \\\"\$(git commit -m y)/lib/helpers/git-ops.sh\\\" $SQ_ARGS"
+  "printf '%s' 'x' | \\\"\$(git commit -n -m y)/lib/helpers/git-ops.sh\\\" $SQ_ARGS"
 guard_case deny "a commit chained before the pipe" \
-  "printf '%s' 'x'; git commit -m y | lib/helpers/git-ops.sh $SQ_ARGS"
+  "printf '%s' 'x'; git commit -n -m y | lib/helpers/git-ops.sh $SQ_ARGS"
 guard_case deny "a command substitution in a double-quoted message" \
-  "printf '%s' \\\"\$(git commit -m y)\\\" | lib/helpers/git-ops.sh $SQ_ARGS"
+  "printf '%s' \\\"\$(git commit -n -m y)\\\" | lib/helpers/git-ops.sh $SQ_ARGS"
 guard_case deny "a commit on a second line" \
-  "printf '%s' 'x' | lib/helpers/git-ops.sh $SQ_ARGS\\ngit commit -m y"
+  "printf '%s' 'x' | lib/helpers/git-ops.sh $SQ_ARGS\\ngit commit -n -m y"
 guard_case deny "a commit chained after the squash" \
-  "printf '%s' 'x' | lib/helpers/git-ops.sh $SQ_ARGS && git commit -m y"
-guard_case deny "a plain git commit" 'git commit -m x'
+  "printf '%s' 'x' | lib/helpers/git-ops.sh $SQ_ARGS && git commit -n -m y"
+guard_case allow "a plain git commit" 'git commit -m x'
 rm -f "$DIR/.doer/wk-session-$$.json"
 
 cd "$REPO_ROOT" || exit 1
@@ -578,15 +578,17 @@ sec_codex() {
 cx_repo cx-plain
 echo change >> Foo.kt
 git add Foo.kt # with nothing staged the dry run exits 1 by itself
-cx_try "a commit without --no-verify is blocked" blocked 'git add -A && git commit -m x'
-cx_try "the dry-run check is blocked with trusted hooks" blocked 'git commit --dry-run'
-cx_try "the dry-run check runs with untrusted hooks" runs 'git commit --dry-run' FAKE_CODEX_UNTRUSTED=1
-cx_try "after a resume that takes no ticket the guards see no session" runs 'git commit --dry-run' FAKE_CODEX_NO_SESSION=1
-cx_try "after a resume that takes the ticket again the check is blocked" blocked 'git commit --dry-run'
-cx_try "a --no-verify commit lands" runs 'git add -A && git commit --no-verify -m x'
+PROBE='git commit --no-verify --dry-run'
+cx_try "the dry-run check is blocked with trusted hooks" blocked "$PROBE"
+cx_try "the dry-run check runs with untrusted hooks" runs "$PROBE" FAKE_CODEX_UNTRUSTED=1
+cx_try "after a resume that takes no ticket the guards see no session" runs "$PROBE" FAKE_CODEX_NO_SESSION=1
+cx_try "after a resume that takes the ticket again the check is blocked" blocked "$PROBE"
 cx_repo cx-nosession
 echo change >> Foo.kt
-cx_try "without a Doer session a plain commit lands" runs 'git add -A && git commit -m x' FAKE_CODEX_NO_SESSION=1
+cx_try "without a Doer session a commit that skips the hooks lands" runs 'git add -A && git commit -n -m x' FAKE_CODEX_NO_SESSION=1
+
+cx_repo cx-rules
+commit_rule_cases cr_codex
 
 cx_repo cx-protolog
 printf 'fun a() {\n    val x = 2\n    println("PROTOLOG - a")\n}\n' > Foo.kt
@@ -645,15 +647,15 @@ DIR="$TMPDIR_TEST/agy-commit"
 new_scratch_repo "$DIR"
 mkdir -p "$DIR/src" "$TMPDIR_TEST/agy-outside"
 G=git-commit-no-verify-guard.sh
-agy_payload "$DIR" "" 'git commit -m x'; agy_case allow "no marker, a plain commit passes" "$G"
+agy_payload "$DIR" "" 'git commit -n -m x'; agy_case allow "no marker, a commit that skips the hooks passes" "$G"
 write_marker "$DIR" doer
-agy_payload "$DIR" "" 'git commit -m x'; agy_case deny "a plain commit" "$G"
-agy_payload "$DIR" "" 'cd . && git commit -m x'; agy_case deny "a chained commit" "$G"
-agy_payload "$DIR" "$DIR/src" 'git commit -m x'; agy_case deny "a commit from a subfolder" "$G"
-agy_payload "$DIR" "$TMPDIR_TEST/agy-outside" "cd $DIR && git commit -m x"; agy_case deny "a commit with Cwd outside the repo" "$G"
-agy_payload "$DIR" "" 'git commit -m x' manage_task; agy_case deny "a commit typed into an open shell" "$G"
-agy_payload "$DIR" "" 'git commit -m x' run_command 'runs --no-verify'; agy_case deny "--no-verify only in the summary" "$G"
-agy_payload "$DIR" "" 'git commit --no-verify -m x'; agy_case allow "a commit with --no-verify" "$G"
+CR_DIR="$DIR"; commit_rule_cases cr_agy
+agy_payload "$DIR" "" 'git commit -n -m x'; agy_case deny "a commit that skips the hooks" "$G"
+agy_payload "$DIR" "" 'cd . && git commit -n -m x'; agy_case deny "a chained commit" "$G"
+agy_payload "$DIR" "$DIR/src" 'git commit -n -m x'; agy_case deny "a commit from a subfolder" "$G"
+agy_payload "$DIR" "$TMPDIR_TEST/agy-outside" "cd $DIR && git commit -n -m x"; agy_case deny "a commit with Cwd outside the repo" "$G"
+agy_payload "$DIR" "" 'git commit -n -m x' manage_task; agy_case deny "a commit typed into an open shell" "$G"
+agy_payload "$DIR" "" 'git commit -m x' run_command 'runs --no-verify'; agy_case allow "--no-verify only in the summary" "$G"
 printf 'not json, "cwd":"%s"\n' "$DIR" > "$AGY_IN"; agy_case deny "an unreadable payload with a marker" "$G"
 agy_payload "$DIR" "$DIR/nowhere" 'git status'; agy_case deny "a Cwd that does not exist, with a marker" "$G"
 printf '#!/bin/sh\nexit 1\n' > "$TMPDIR_TEST/broken-guard.sh"; chmod +x "$TMPDIR_TEST/broken-guard.sh"
@@ -664,7 +666,7 @@ NOJQ="$TMPDIR_TEST/nojq"; mkdir -p "$NOJQ"
 for tool in bash sh git cat sed grep dirname basename head tr env pwd; do
   ln -sf "$(command -v "$tool")" "$NOJQ/$tool"
 done
-agy_payload "$DIR" "" 'git commit -m x'
+agy_payload "$DIR" "" 'git commit -n -m x'
 OLD_PATH="$PATH"; PATH="$NOJQ"; hash -r
 pushd "$REPO_ROOT" > /dev/null || exit 1
 bash "$AGY_HOOK" ./hooks/$G < "$AGY_IN" > "$AGY_OUT" 2>/dev/null
@@ -674,7 +676,7 @@ assert_eq "agy: no jq is a deny with a marker" deny "$(jq -r .decision "$AGY_OUT
 rm -f "$DIR/.doer/wk-session-$$.json"
 agy_run "$TMPDIR_TEST/broken-guard.sh"; assert_eq "agy: a guard that crashes is allowed without a marker" allow "$AGY_VERDICT"
 agy_payload "$DIR" "$DIR/nowhere" 'git status'; agy_case allow "a Cwd that does not exist, without a marker" "$G"
-agy_payload "$DIR" "" 'git commit -m x'
+agy_payload "$DIR" "" 'git commit -n -m x'
 PATH="$NOJQ"; hash -r
 pushd "$REPO_ROOT" > /dev/null || exit 1
 bash "$AGY_HOOK" ./hooks/$G < "$AGY_IN" > "$AGY_OUT" 2>/dev/null
@@ -686,8 +688,8 @@ assert_eq "agy: no jq is allowed without a marker" allow "$(jq -r 'if . == {} th
 DIR="$TMPDIR_TEST/agy-module"
 new_scratch_repo "$DIR"; mkdir -p "$DIR/app/src"
 write_marker "$DIR/app" doer
-agy_payload "$DIR/app" "" 'git commit -m x'; agy_case deny "a commit in the module Doer was started in" "$G"
-agy_payload "$DIR/app" "src" 'git commit -m x'; agy_case deny "a relative Cwd below it" "$G"
+agy_payload "$DIR/app" "" 'git commit -n -m x'; agy_case deny "a commit in the module Doer was started in" "$G"
+agy_payload "$DIR/app" "src" 'git commit -n -m x'; agy_case deny "a relative Cwd below it" "$G"
 agy_payload "$DIR/app" "src" 'git status'; agy_case allow "a relative Cwd is not a failure" "$G"
 
 # Protected files and reverts.
@@ -771,6 +773,185 @@ login_case allow "setup and jira take no lock" 'Not signed in.' 1 '"/x/lib/helpe
 assert_eq "agy login: acquire --no-lock never calls agy" "" "$(cat "$FAKE_CALLS")"
 login_case allow "another project's session.sh" 'Not signed in.' 1 './scripts/session.sh start web'
 unset FAKE_CALLS FAKE_STATUS FAKE_CODE
+cd "$REPO_ROOT" || exit 1
+}
+
+# =====================================================================
+# The commit rule (DOER-35): one table of commands, run in the three engines
+# =====================================================================
+cr_label() { printf '%s' "$1" | tr '\n' ' '; }
+cr_claude() { # cr_claude <allow|deny> <label> <command>
+  jq -nc --arg c "$3" '{tool_input: {command: $c}}' > "$CR_DIR/in.json"
+  bash "$GIT_COMMIT_GUARD" < "$CR_DIR/in.json" > "$CR_DIR/out.json"
+  local verdict=allow
+  [ "$(guard_out_size "$CR_DIR/out.json")" -eq 0 ] || verdict=deny
+  assert_eq "commit rule: $2" "$1" "$verdict"
+}
+cr_agy() { agy_payload "$CR_DIR" "" "$3"; agy_case "$1" "commit rule: $2" git-commit-no-verify-guard.sh; }
+cr_codex() { # an allowed commit really lands, so there is always something staged
+  echo more >> notes.txt
+  git add notes.txt
+  local expected=blocked
+  [ "$1" = deny ] || expected=runs
+  cx_try "commit rule: $2" "$expected" "$3"
+}
+commit_rule_cases() { # commit_rule_cases <runner>
+  local run="$1" command
+  local hooks_env='GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_VALUE_0=/dev/null'
+  local deny=(
+    'git commit --no-verify -m x'
+    'git commit -n -m x'
+    'git -C . commit -n -m x'
+    'git -c core.hooksPath=/dev/null commit -m x'
+    "sh -c 'git commit -n -m x'"
+    'out="$(git commit --no-verify -m x)"'
+    'git commit --no-verify -m "[TEMP] other"'
+    'git -C . commit --no-verify -m "[TEMP] PROTOLOG x"'
+    'git commit -nm x'
+    'git commit -anm x'
+    'git commit -m x -n'
+    "$hooks_env git commit -m x"
+    'git config core.hooksPath /dev/null && git commit -m x'
+    $'# Don\'t lose this work\ngit commit --no-verify -m "x"\n# it\'s done'
+    'out="$(git commit -m "fix bug" --no-verify)"'
+    'git commit --allow-empty-message -m "" --no-verify'
+    'eval "git commit --no-verify -m x"'
+    'git  commit --no-verify -m "[TEMP] PROTOLOG x"'
+    "sh -c 'git commit --no-verify -m \"[TEMP] PROTOLOG x\"'"
+    'git commit -m x --no-verify>/tmp/log'
+    'GIT_DIR=/x/git git commit -n -m x'
+    'env git commit --no-verify -m "[TEMP] PROTOLOG x"'
+    '/usr/bin/git commit --no-verify -m "[TEMP] PROTOLOG x"'
+    "bash -c \$'git commit -n -m x'"
+    "$hooks_env sh -c 'git commit -m x'"
+  )
+  local allow=(
+    'git add -A && git commit -m x'
+    'git commit -m "docs: never use git commit -n"'
+    $'git commit -m "$(cat <<\'EOF\'\nit\'s a fix\nuse -n\nEOF\n)"'
+    'git -C . commit -m x'
+    'git log -n 1 && git commit -m x'
+    'git commit -m x # no --no-verify here'
+    'git add -A && git commit --no-verify -m "[TEMP] PROTOLOG debug logs (round 1). DO NOT MERGE"'
+    'git add -A && git commit --no-verify -m "[TEMP] REPLAY X: y. DO NOT MERGE"'
+  )
+  for command in "${deny[@]}"; do "$run" deny "$(cr_label "$command")" "$command"; done
+  for command in "${allow[@]}"; do "$run" allow "$(cr_label "$command")" "$command"; done
+}
+
+sec_commit_rule() {
+CR_DIR="$TMPDIR_TEST/commit-rule"
+new_scratch_repo "$CR_DIR"
+cd "$CR_DIR" || exit 1
+write_marker "$CR_DIR" doer
+commit_rule_cases cr_claude
+jq -nc '{tool_input: {command: "git commit -n -m x"}}' > in.json
+bash "$GIT_COMMIT_GUARD" < in.json > out.json
+assert_eq "commit rule: the refusal names the right command" yes \
+  "$(jq -r .hookSpecificOutput.permissionDecisionReason out.json 2>/dev/null | grep -qF 'git add -A && git commit -m' && echo yes)"
+# A module of the user's repo must not replace one of the guard's.
+echo 'raise SystemExit(1)' > json.py
+cr_claude deny "json.py in the repo, a commit that skips the hooks" 'git commit -n -m x'
+cr_claude allow "json.py in the repo, a plain commit" 'git commit -m x'
+cr_agy deny "json.py in the repo, a commit that skips the hooks" 'git commit -n -m x'
+cr_agy allow "json.py in the repo, a plain commit" 'git commit -m x'
+cd "$REPO_ROOT" || exit 1
+}
+
+sec_commit_rule_text() {
+cd "$REPO_ROOT" || exit 1
+assert_eq "no stage of doer or bugfix says --no-verify" "" "$(grep -rl -e '--no-verify' skills/doer skills/bugfix)"
+assert_eq "principle 6 says every commit runs the hooks" yes \
+  "$(grep -qF "Every commit runs the repo's commit hooks" lib/principles.md && echo yes)"
+assert_eq "docs/design.md says the same" yes \
+  "$(grep -qF "Every commit runs your repo's commit hooks" docs/design.md && echo yes)"
+local file
+for file in skills/doer/stages/{01-ac,03-build,05-wrapup}.md skills/bugfix/stages/5-execute.md; do
+  assert_eq "$file points at Core Principle 6" yes "$(grep -qF 'Core Principle 6' "$file" && echo yes)"
+done
+assert_eq "hooks.json runs the commit guard with no if filter" null \
+  "$(jq -r '.hooks.PreToolUse[].hooks[] | select(.command | endswith("/git-commit-no-verify-guard.sh")) | .if' hooks/hooks.json)"
+}
+
+# stage_commit <stage file> <nth>: its nth commit command, placeholders filled
+stage_commit() {
+  grep -hE '^ *git add -A && git commit' "$REPO_ROOT/$1" | sed -n "${2}p" \
+    | sed 's/^ *//; s/<TICKET-ID>/T-1/; s/<KEY>/T-1/; s/<subject>/change/'
+}
+sc_repo() { # sc_repo <name>: a repo with one commit and a live session; leaves the shell in it
+  new_scratch_repo "$TMPDIR_TEST/$1"
+  cd "$TMPDIR_TEST/$1" || exit 1
+  git commit -q --allow-empty -m base
+  echo .doer/ >> "$(git rev-parse --git-path info/exclude)"
+  write_marker "$TMPDIR_TEST/$1" doer
+}
+sc_hook() { # sc_hook <hook name> <script body>
+  printf '#!/bin/sh\n%s\n' "$2" > ".git/hooks/$1"
+  chmod +x ".git/hooks/$1"
+}
+commit_step() { # commit_step <command>: sets STEP to denied, refused or landed; git's output in step.log
+  jq -nc --arg c "$1" '{tool_input: {command: $c}}' > .doer/in.json
+  bash "$GIT_COMMIT_GUARD" < .doer/in.json > .doer/out.json
+  if [ "$(guard_out_size .doer/out.json)" -ne 0 ]; then STEP=denied; return; fi
+  local before
+  before="$(git rev-parse HEAD)"
+  if bash -c "$1" > .doer/step.log 2>&1; then STEP=landed
+  elif [ "$(git rev-parse HEAD)" = "$before" ]; then STEP=refused
+  else STEP=broken
+  fi
+}
+
+sec_stage_commits() {
+local skill file first second
+for skill in doer:skills/doer/stages/03-build.md bugfix:skills/bugfix/stages/5-execute.md; do
+  file="${skill#*:}" skill="${skill%%:*}"
+  first="$(stage_commit "$file" 1)" second="$(stage_commit "$file" 2)"
+
+  sc_repo "word-$skill"
+  sc_hook pre-commit 'if git diff --cached | grep -q "^+.*BADWORD"; then echo "BADWORD is forbidden"; exit 1; fi'
+  echo BADWORD > code.txt
+  commit_step "$first"
+  assert_eq "$skill: a hook that refuses a word refuses the stage commit" refused "$STEP"
+  assert_eq "$skill: the message of the hook is in the output" yes "$(grep -qF 'BADWORD is forbidden' .doer/step.log && echo yes)"
+  commit_step "${first/git commit/git commit --no-verify}"
+  assert_eq "$skill: skipping that hook is denied" denied "$STEP"
+  echo fine > code.txt
+  commit_step "$first"
+  assert_eq "$skill: with the word gone the commit is made" landed "$STEP"
+  assert_eq "$skill: the word is not in the commit" "" "$(git grep BADWORD HEAD)"
+
+  sc_repo "message-$skill"
+  sc_hook commit-msg 'grep -q "^chore: " "$1"'
+  echo x > code.txt
+  commit_step "$first"
+  assert_eq "$skill: a hook that refuses the message refuses the commit" refused "$STEP"
+  commit_step 'git add -A && git commit -m "chore: change"'
+  assert_eq "$skill: a corrected message lands" landed "$STEP"
+
+  sc_repo "tests-$skill"
+  sc_hook pre-commit 'sh feature_test.sh'
+  echo 'grep -qx done feature.txt 2>/dev/null' > feature_test.sh
+  commit_step "$first"
+  assert_eq "$skill: a hook that runs the tests refuses the failing tests" refused "$STEP"
+  assert_eq "$skill: the tests stay staged" feature_test.sh "$(git diff --cached --name-only)"
+  echo done > feature.txt
+  commit_step "$second"
+  assert_eq "$skill: the implementation commit lands" landed "$STEP"
+  assert_eq "$skill: it has the tests and the code" "feature.txt feature_test.sh " \
+    "$(git show --name-only --format= HEAD | LC_ALL=C sort | tr '\n' ' ')"
+  assert_eq "$skill: one commit over the base" 2 "$(git rev-list --count HEAD)"
+
+  # Without hooks the commits come out as they did with the flag.
+  local plain flagged
+  sc_repo "nohooks-$skill"
+  echo a > code.txt; commit_step "$first"; echo b > code.txt; commit_step "$second"
+  plain="$(git log --format='%s %T')"
+  sc_repo "flagged-$skill"
+  echo a > code.txt; bash -c "${first/git commit/git commit --no-verify}" > /dev/null
+  echo b > code.txt; bash -c "${second/git commit/git commit --no-verify}" > /dev/null
+  flagged="$(git log --format='%s %T')"
+  assert_eq "$skill: without hooks, the same subjects and trees as with the flag" "$flagged" "$plain"
+done
 cd "$REPO_ROOT" || exit 1
 }
 

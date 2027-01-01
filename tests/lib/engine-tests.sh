@@ -145,7 +145,7 @@ cp "$REPO_ROOT/hooks/hooks.json" "$EG_DEMO/hooks/hooks.json"
 CX_HOW="$(jq -r .capabilities.guards.how "$CX_JSON")"
 assert_eq "codex guards text: retakes the ticket and checks, and session.sh start only for protologs and replay" \
   "yes yes protologs replay " \
-  "$(printf '%s' "$CX_HOW" | grep -qF 'workspace-guard.sh acquire' && echo yes) $(printf '%s' "$CX_HOW" | grep -qF 'git commit --dry-run' && echo yes) $(printf '%s' "$CX_HOW" | grep -oE 'session\.sh start [a-z<]+' | awk '{print $3}' | sort -u | tr '\n' ' ')"
+  "$(printf '%s' "$CX_HOW" | grep -qF 'workspace-guard.sh acquire' && echo yes) $(printf '%s' "$CX_HOW" | grep -qF 'git commit --no-verify --dry-run' && echo yes) $(printf '%s' "$CX_HOW" | grep -oE 'session\.sh start [a-z<]+' | awk '{print $3}' | sort -u | tr '\n' ' ')"
 
 # cx_guide <env...>: guide in a Codex session with the fake codex; prints "<exit> <login line or ok>".
 cx_guide() {

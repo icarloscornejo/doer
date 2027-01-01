@@ -11,15 +11,17 @@ Tests first, TDD order, driven by `plan.tests` from Stage 4:
 1. Write every test in `plan.tests.bug` and `plan.tests.regression`. Run them: `tests.bug` entries **must fail** (they exercise the not-yet-fixed defect); `tests.regression` entries **must pass** (they lock the sibling behaviors that already work today). A `bug` test that already passes means the root cause is wrong, go back to `lib/debugging.md`, do not proceed. A `regression` test that already fails is a distinct pre-existing bug, narrate it and let the dev decide before continuing.
 2. Commit the tests:
    ```bash
-   git add -A && git commit --no-verify -m "<KEY>: <subject>"
+   git add -A && git commit -m "<KEY>: <subject>"
    ```
+   Check that the commit exists; both commits of this stage follow Core Principle 6 (`${DOER_ROOT}/lib/principles.md`). If a hook refused it, read its output, fix the cause (the commit message too, when that is what it refuses) and commit again. If it refused because the `bug` tests fail, leave the tests staged and go to step 3: the commit of step 5 takes both. Write that in `notes`.
 3. Implement `plan.steps`. Follow repo conventions and `lib/debugging.md` (no fix without root cause).
 4. Run the full relevant suite: everything green, `bug` and `regression` tests together. Run it through `${DOER_ROOT}/lib/helpers/bounded.sh run --timeout 540 -- sh -c '<relevant-suite command you pick, not persisted>'` (write each `'` inside it as `'\''`) with the Bash tool timeout set to 600000 ms; it prints at most 55 lines plus a FAIL section of at most 16,000 characters, total at most 27,000 characters, with the full list in `.doer/bounded-fails.txt` (Read it with offset and limit) when the `fails:` line reports a cut; `ok` continues, `failed` means do not advance and fix first per the rule below, `timeout`, `error` or helper exit 2 are reported and the stage stops. Green regressions after the fix are the evidence nothing sibling broke; a regression going red means the fix broke that sibling, fix it before advancing, never weaken the test to make it pass. After each suite run, before acting on it, its gate-check ("Hard stops").
-5. Commit the fix, separate from the tests commit:
+5. Commit the fix, separate from the tests commit (one commit with both when a hook kept the tests staged):
    ```bash
-   git add -A && git commit --no-verify -m "<KEY>: <subject>"
+   git add -A && git commit -m "<KEY>: <subject>"
    ```
-6. Run `pre-review` once, over both commits, then its gate-check ("Hard stops"). `<base>` is the branch base; ask once if unclear:
+   Check that it exists, as in step 2.
+6. Run `pre-review` once, over the commits of this stage, then its gate-check ("Hard stops"). `<base>` is the branch base; ask once if unclear:
    ```bash
    "${DOER_ROOT}/lib/helpers/stage-checks.sh" pre-review "<KEY>" "<base>" > .doer/tickets/<KEY>/pre-review.json
    ```
@@ -34,7 +36,7 @@ Add `--failed suite` to the first only when the suite failed. The scope check re
 
 Record what changed in `notes`.
 
-Both commits land before Stage 6 runs (working messages; the PR-ready message is chosen in Stage 6). They must stay separate from anything Stage 6 adds. Both `wk:replay`'s `[TEMP] REPLAY` commit and `wk:protologs`' `[TEMP] PROTOLOG` commit assume the fix underneath is already committed, so each one's diff contains only its own scaffolding and cleanup's revert is a clean no-op. An uncommitted fix gets tangled with the injected code in the same working-tree diff and has to be split apart by hand afterward.
+The commits of this stage land before Stage 6 runs (working messages; the PR-ready message is chosen in Stage 6). They must stay separate from anything Stage 6 adds. Both `wk:replay`'s `[TEMP] REPLAY` commit and `wk:protologs`' `[TEMP] PROTOLOG` commit assume the fix underneath is already committed, so each one's diff contains only its own scaffolding and cleanup's revert is a clean no-op. An uncommitted fix gets tangled with the injected code in the same working-tree diff and has to be split apart by hand afterward.
 
 Mark stage 5 complete → Stage 6.
 

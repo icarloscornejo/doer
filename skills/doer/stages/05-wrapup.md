@@ -42,8 +42,10 @@ Persist steps 1 and 2 together in ONE `metadata.sh write`: `metadata.assumptions
 Grep README/CHANGELOG/docs for identifiers the diff removed or renamed, and note any new public surface (exports, CLI flags, routes, env vars) with no doc mention. Nothing found → narrate one line and move on. Something found → propose the specific edits, apply on approval, commit:
 
 ```bash
-git add -A && git commit --no-verify -m "doer(<TICKET-ID>): sync documentation"
+git add -A && git commit -m "doer(<TICKET-ID>): sync documentation"
 ```
+
+Check that the commit exists and act on a hook that refused it (Core Principle 6).
 
 ## 4. Summary
 
