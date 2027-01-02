@@ -281,6 +281,50 @@ hs_run stop HS-1 budget --check max_usd
 assert_eq "stop: a failed post still exits 0, says failed and keeps the state" "0:failed:true" "$HS_RC:$(printf '%s' "$HS_OUT" | jq -r '.jira'):$(hs_state '.stop != null')"
 unset JIRA_HS_TOKEN FAKE_JIRA_COMMENT_RC
 
+# --- DOER-36 jira_comments: the real jira.sh with a fake curl, so "writes nothing" means no request ---
+HS_REAL_JIRA="${REPO_ROOT}/lib/helpers/jira.sh"
+mkdir -p "$HS_ROOT/bin"
+printf '#!/bin/sh\n# one line per call, whatever the body holds\necho "$(echo "$@" | tr "\\n" " ")" >> "$FAKE_CURL_LOG"\n' > "$HS_ROOT/bin/curl"
+chmod +x "$HS_ROOT/bin/curl"
+HS_OLD_PREFERENCES="$WK_PREFERENCES_FILE"
+export FAKE_CURL_LOG="$HS_ROOT/curl.log" WK_PREFERENCES_FILE="$HS_ROOT/preferences.json" JIRA_HS_TOKEN="fake-token"
+export WK_JIRA_SH="$HS_REAL_JIRA"
+HS_OLD_PATH="$PATH"; PATH="$HS_ROOT/bin:$PATH"
+
+# hs_comments <name> <project value or ""> <global value or "">: a Jira-tracked ticket and both option files.
+hs_comments() {
+  hs_new "$1"
+  : > "$FAKE_CURL_LOG"; echo '{}' > "$WK_PREFERENCES_FILE"
+  jq -n '{jira_base_url:"https://jira.example.com", jira_token_env:"JIRA_HS_TOKEN"}' > .doer/config.json
+  [ -z "$2" ] || { jq --argjson v "$2" '.jira_comments = $v' .doer/config.json > c.tmp && mv c.tmp .doer/config.json; }
+  [ -z "$3" ] || jq -n --argjson v "$3" '{jira_comments:$v}' > "$WK_PREFERENCES_FILE"
+}
+hs_stop_result() { echo "$HS_RC:$(hs_state '.stop.reason'):$(printf '%s' "$HS_OUT" | jq -r '.jira'):$(wc -l < "$FAKE_CURL_LOG" | tr -d ' ')"; }
+
+for hs_scope in "project false -" "global - false"; do
+  set -- $hs_scope
+  hs_comments "comments-off-$1" "${2#-}" "${3#-}"
+  hs_run stop HS-1 budget --check max_usd
+  assert_eq "stop: jira_comments false ($1) records the stop and calls no curl" '0:"budget":skipped: Jira comments are off:0' "$(hs_stop_result)"
+done
+hs_comments comments-off-direct false ""
+echo "spike" > spike.md
+HS_OUT="$("$HS_REAL_JIRA" comment HS-1 spike.md 2>/dev/null)"; HS_RC=$?
+assert_eq "jira.sh comment: refuses when the comments are off, no curl" "1:true:0" \
+  "$HS_RC:$(printf '%s' "$HS_OUT" | jq -r '.error | test("comments are off")'):$(wc -l < "$FAKE_CURL_LOG" | tr -d ' ')"
+
+hs_comments comments-default "" ""
+hs_run stop HS-1 budget --check max_usd
+assert_eq "stop: without the option the comment is posted once" '0:"budget":commented:1' "$(hs_stop_result)"
+assert_eq "stop: the post goes to the ticket's comments" "yes" "$(grep -q -- '-X POST.*/rest/api/2/issue/HS-1/comment' "$FAKE_CURL_LOG" && echo yes || echo no)"
+hs_comments comments-project-wins true false
+hs_run stop HS-1 budget --check max_usd
+assert_eq "stop: the project value of jira_comments wins over the global one" '0:"budget":commented:1' "$(hs_stop_result)"
+
+PATH="$HS_OLD_PATH"; export WK_JIRA_SH="$HS_ROOT/jira-stub.sh"
+unset JIRA_HS_TOKEN FAKE_CURL_LOG
+export WK_PREFERENCES_FILE="$HS_OLD_PREFERENCES"
+
 # --- recheck: clearing a stop ---
 hs_new recheck
 hs_run recheck HS-1

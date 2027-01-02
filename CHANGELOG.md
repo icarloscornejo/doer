@@ -2,6 +2,16 @@
 
 All notable changes to the Doer Work Kit. Follows SemVer. History for 1.x through 6.9.0 is archived at [`docs/CHANGELOG-archive-6x.md`](./docs/CHANGELOG-archive-6x.md).
 
+## 7.45.0
+
+### Added
+
+- **Jira comments can be turned off (DOER-36).** `"jira_comments": false` in `.doer/config.json` or in the global preferences, and Doer posts no comment: a hard stop is only recorded in the ticket, a bugfix spike stays a file. Without the key nothing changes.
+
+### Fixed
+
+- **The device tester is trusted only after it was right about real failures (DOER-36).** `shadow-report.py` also asks for `min_true_fail` (3) reviewed results whose right answer was FAIL and where the tester said FAIL, says how many are missing (`missing_true_fail`) and whether the other checks pass (`met_without_min_true_fail`). A repo that met the rule may stop meeting it; `shadow_exit.min_true_fail: 0` gives the old rule.
+
 ## 7.44.1
 
 ### Fixed

@@ -11,6 +11,8 @@
 #   jira_token_env   name of the env var holding the token (default "JIRA_PAT")
 #   jira_auth_email  optional; when set, switches auth mode to HTTP Basic
 #                    (email:token) instead of Bearer. Required for Cloud.
+#   jira_comments    optional; false means nothing is ever posted as a comment. Read here,
+#                    then from the global preferences (preferences.sh); default true.
 #
 # The token itself is NEVER read from or written to disk. Only its env var
 # NAME is persisted, so people who already export their PAT under a different
@@ -38,8 +40,9 @@ Commands:
                                     Asks nothing; callers gate on explicit user approval. The one
                                     automatic caller is Doer's hard stop (stage-checks.sh stop), which
                                     the ticket's own criterion authorizes when Jira is configured.
+                                    Refuses when jira_comments is false.
   config                            Print resolved config: {base_url, token_env, token_present,
-                                    auth_mode, auth_email}.
+                                    auth_mode, auth_email, comments}.
   set-url <URL>                     Persist this project's Jira base URL to ./.doer/config.json.
   set-token-env <NAME>              Persist the env var name holding the token
                                     (default if unset: $DEFAULT_TOKEN_ENV).
@@ -94,6 +97,15 @@ write_cfg() { # write_cfg <key> <value>
   mv "$CONFIG_FILE.tmp" "$CONFIG_FILE"
 }
 
+# jira_comments: .doer/config.json, then the global preferences. Only false turns the comments off.
+# Not read_cfg: its `// empty` reads false as not set.
+resolve_comments() {
+  COMMENTS="$(jq -r '.jira_comments | select(. != null)' "$CONFIG_FILE" 2>/dev/null || true)"
+  [ -n "$COMMENTS" ] || COMMENTS="$("$(dirname "$0")/preferences.sh" get-key jira_comments)" \
+    || fail "Cannot read jira_comments from the preferences."
+  [ "$COMMENTS" = "false" ] || COMMENTS="true"
+}
+
 resolve_config() {
   BASE_URL="$(read_cfg jira_base_url)"
   [ -n "$BASE_URL" ] || fail "jira_base_url not configured for this project. Run: /doer setup (or: jira.sh set-url <url>)"
@@ -134,10 +146,11 @@ case "$CMD" in
     AUTH_EMAIL="$(read_cfg jira_auth_email)"
     AUTH_MODE="bearer"
     [ -n "$AUTH_EMAIL" ] && AUTH_MODE="basic"
+    resolve_comments
     jq -n --arg b "$BASE_URL" --arg e "$TOKEN_ENV" --argjson t "$TOKEN_PRESENT" \
-      --arg am "$AUTH_MODE" --arg ae "$AUTH_EMAIL" \
+      --arg am "$AUTH_MODE" --arg ae "$AUTH_EMAIL" --argjson c "$COMMENTS" \
       '{base_url: ($b | select(. != "") // null), token_env: $e, token_present: $t,
-        auth_mode: $am, auth_email: ($ae | select(. != "") // null)}'
+        auth_mode: $am, auth_email: ($ae | select(. != "") // null), comments: $c}'
     ;;
 
   set-url)
@@ -195,6 +208,8 @@ case "$CMD" in
     [ $# -ge 2 ] || { echo '{"error": "comment requires <KEY> <file>"}'; exit 2; }
     KEY="$1"
     FILE="$2"
+    resolve_comments
+    [ "$COMMENTS" = "true" ] || fail "Jira comments are off (jira_comments: false). Nothing was posted."
     [ -f "$FILE" ] || fail "Comment body file not found: $FILE"
     resolve_config
     BODY="$(jq -Rs '{body: .}' < "$FILE")"

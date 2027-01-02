@@ -27,6 +27,11 @@ git-excluded), because different repos can point at different Jira instances.
 The token itself is never stored anywhere; only the name of the env var that
 holds it.
 
+To keep Doer from writing comments in Jira, add `"jira_comments": false` by hand
+to `./.doer/config.json` (one project) or to the global `preferences.json` (every
+project); the project value wins. A stopped ticket then keeps the reason in its
+folder only, and a bugfix spike stays a file. Without it, comments are on.
+
 The engine (the program that runs the model) is detected from the session.
 `WK_ENGINE=<name>` forces one, and `lib/helpers/engine-check <name>` says
 whether it meets the contract (`lib/engine-contract.md`). There are two, Claude
@@ -102,7 +107,7 @@ To update the plugin: `/plugins` panel, `wk`, Update now; or
   `device_verification` of a bugfix ticket (`bugfix.json`, else `device-verification.json`).
   Counts: `tickets`, `not_ok` (the tester was unavailable or failed), `runtime_acs`, `PASS`,
   `FAIL`, `NOT_EXERCISED`, `median_seconds` and `cost_per_ticket` (ok records only; a bugfix
-  record adds its two runs), `outcomes_checked`, `false_pass`, `false_fail`, `skipped` (unreadable
+  record adds its two runs), `outcomes_checked`, `false_pass`, `false_fail`, `true_fail` (a FAIL verdict whose `correct` is FAIL), `skipped` (unreadable
   files) and `not_applicable` (tickets with nothing to see, left out of every other number). A Stage 4 verdict follows the `combine` rule: ACs come from `ac.in_scope`, a missing
   verdict or a PASS without evidence is NOT_EXERCISED. A bugfix record is one `AC-1`; UNCLEAR
   counts as NOT_EXERCISED on purpose.
@@ -114,9 +119,12 @@ To update the plugin: `/plugins` panel, `wk`, Update now; or
   not parse.
   The criterion is `criterion: {met, failed, thresholds}` per repo, from `shadow_exit` in the
   repo's `.doer/config.json`; `total` uses the defaults (placeholders until DOER-23 sets them):
-  `min_tickets` 10, `min_runtime_acs` 30, `min_outcomes` 10, `max_false_pass` 0, `max_false_fail` 2,
+  `min_tickets` 10, `min_runtime_acs` 30, `min_outcomes` 10, `min_true_fail` 3 (failures the tester
+  was right about, so one that always says PASS never meets the rule), `max_false_pass` 0, `max_false_fail` 2,
   `max_not_exercised_pct` 30 (of `runtime_acs`), `max_not_ok_pct` 30 (of `tickets`). Without an
-  outcomes file `min_outcomes` fails, so the criterion is never met blind. Exit 0 whatever the
+  outcomes file `min_outcomes` fails, so the criterion is never met blind. `criterion.missing_true_fail`
+  says how many right failures are still missing, and `criterion.met_without_min_true_fail` whether the
+  repo meets the other checks: `true` with `met` false is a repo that only lacks them. Exit 0 whatever the
   criterion says; exit 2 for a missing folder or outcomes file, two repos with one folder name, or a
   malformed config or threshold.
 - **Stage 5** validates assumptions, captures lessons into the global pool,
@@ -163,7 +171,7 @@ anytime with `/wk:doer <TICKET-ID>`.
 - **The verdict is data-driven:** `app_bug` leads to plan, fix and `protologs`
   verification; `not_app_bug` (API, CMS, backend, data, env) leads to an
   evidence-first mini-spike in Jira markup, posted as a comment only with your
-  explicit yes.
+  explicit yes (never with `jira_comments: false`).
 
 Control state lives in `./.doer/tickets/<KEY>/` (never reaches git); heavy
 artifacts (network captures, screenshots, the spike) in `~/Downloads/doer/<KEY>/`

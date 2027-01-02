@@ -316,6 +316,7 @@ stop_jira() {
   local blocker="$1" cfg base_url source_id source_url expected body_file
   [ "$(jq -r '(.intake.tracker.kind // "") | ascii_downcase' "$TARGET")" = "jira" ] || { echo "skipped: ticket is not tracked in Jira"; return 0; }
   cfg="$("$JIRA_SH" config 2>/dev/null)" || cfg=""
+  [ "$(printf '%s' "$cfg" | jq -r '.comments' 2>/dev/null || true)" != "false" ] || { echo "skipped: Jira comments are off"; return 0; }
   base_url="$(printf '%s' "$cfg" | jq -r '.base_url // ""' 2>/dev/null || true)"
   [ -n "$base_url" ] || { echo "skipped: Jira is not configured"; return 0; }
   [ "$(printf '%s' "$cfg" | jq -r '.token_present')" = "true" ] || { echo "skipped: Jira token is missing"; return 0; }

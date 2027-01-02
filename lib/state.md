@@ -40,7 +40,7 @@ ${DOER_ROOT}/                 # plugin install (cross-project)
 {"locale": "es"}
 ```
 
-Read and written only through `lib/helpers/preferences.sh`. Global and personal: the same locale applies whichever repo you're in.
+Read and written only through `lib/helpers/preferences.sh`. Global and personal: the same locale applies whichever repo you're in. It also holds the global level of `skip_stages`, `device_tester` and `jira_comments`.
 
 ## .doer/wk-session-{pid}.json
 
@@ -64,6 +64,8 @@ the next `start` in this repo if the process died without cleaning up.
 ```
 
 The Jira keys are read and written only through `lib/helpers/jira.sh` (`set-url`, `set-token-env`, `set-auth-email`, `config`); an optional hand-edited `budget` object (`max_turns`, `max_usd`, `timeout_minutes`) holds the per-project budget defaults and is read by `stage-checks.sh budget` (see "Hard stops state"). Per-project: different repos can point at different Jira instances. `jira_token_env` names the environment variable holding the token (default `JIRA_PAT` if absent); the token itself is never persisted, only its env var's name. `jira_auth_email` is optional and switches auth from Bearer (Jira Server/DC) to HTTP Basic `email:token` (required for Atlassian Cloud, `*.atlassian.net`). Set up guided via `/wk:setup`, or one-shot via `/wk:jira <url>`.
+
+Optional, hand-edited `jira_comments`: `false` means Doer posts no comment in Jira (a hard stop is only recorded in the ticket, a bugfix spike stays a file); anything else, or absent, keeps them on. It resolves as this file, then the global `preferences.json`, and `jira.sh config` reports it as `comments`.
 
 ## .doer/entry-points.json
 
@@ -227,7 +229,7 @@ Budget, per ticket and cumulative. `max_turns`, `max_usd` and `timeout_minutes` 
          "streak_keys": [], "stopped_at": "<ISO8601>"}
 ```
 
-`run.streaks` counts consecutive failed gate runs per check key (`plan`, `suite`, `pre-review:<blocker kind>`); a pass or a different check failing resets a key, a command that is not set leaves it as it is, and a third failure writes nothing there (the `stop` write records the keys in `streak_keys`). `.stop` holds the one blocker of the run: `last_error` and `detail` are cut to 500 characters and are `withheld: diff text` for the `secrets`, `ac-leak` and `weakened-tests` checks (their text is diff lines, a secret's matched value among them), `cost_usd` is null with the record's `cost_reason` when unknown, and `base` is set for a scope stop so `recheck` can re-run it. The ticket stays `in_progress`. `recheck` deletes `.stop` when its cause no longer holds (a repeated-failure stop clears without a re-run and resets only its gate's keys). The same fields go to Jira as a comment when the ticket is Jira-tracked, `base_url` is set, the token is present (Atlassian Cloud also needs `jira_auth_email`) and `source_url` matches; otherwise the stop is only recorded.
+`run.streaks` counts consecutive failed gate runs per check key (`plan`, `suite`, `pre-review:<blocker kind>`); a pass or a different check failing resets a key, a command that is not set leaves it as it is, and a third failure writes nothing there (the `stop` write records the keys in `streak_keys`). `.stop` holds the one blocker of the run: `last_error` and `detail` are cut to 500 characters and are `withheld: diff text` for the `secrets`, `ac-leak` and `weakened-tests` checks (their text is diff lines, a secret's matched value among them), `cost_usd` is null with the record's `cost_reason` when unknown, and `base` is set for a scope stop so `recheck` can re-run it. The ticket stays `in_progress`. `recheck` deletes `.stop` when its cause no longer holds (a repeated-failure stop clears without a re-run and resets only its gate's keys). The same fields go to Jira as a comment when the ticket is Jira-tracked, `base_url` is set, the token is present (Atlassian Cloud also needs `jira_auth_email`) `source_url` matches and `jira_comments` is not `false`; otherwise the stop is only recorded.
 
 ## Writing metadata.json (and bugfix.json)
 

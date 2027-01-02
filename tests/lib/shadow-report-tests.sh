@@ -55,13 +55,30 @@ for n in 1 2 3; do sr_stage4 "$SR_C" "G-$n" '["AC-1","AC-2"]' '{"status":"ok","a
 printf '%s\n' '{"ticket":"G-1","ac":"AC-1","correct":"PASS"}' '{"ticket":"G-2","ac":"AC-1","correct":"PASS"}' > "$SR_ROOT/gamma.jsonl"
 printf '%s\n' '{"shadow_exit":{"min_tickets":3,"min_runtime_acs":6,"min_outcomes":2}}' > "$SR_C/.doer/config.json"
 REPORT="$(sr_run --outcomes "$SR_ROOT/gamma.jsonl" "$SR_C")"
-assert_eq "shadow-report: criterion met with the repo's own thresholds" 'true' "$(rj '.repos.gamma.criterion.met')"
-assert_eq "shadow-report: total uses the defaults, so it is not met" '["min_tickets","min_runtime_acs","min_outcomes"]' "$(rj '.total.criterion.failed')"
+assert_eq "shadow-report: a tester that always passes does not meet the rule" '[false,["min_true_fail"],3,true]' \
+  "$(rj '.repos.gamma.criterion | [.met,.failed,.missing_true_fail,.met_without_min_true_fail]')"
+assert_eq "shadow-report: total uses the defaults, so it is not met" '["min_tickets","min_runtime_acs","min_outcomes","min_true_fail"]' "$(rj '.total.criterion.failed')"
+printf '%s\n' '{"shadow_exit":{"min_tickets":3,"min_runtime_acs":6,"min_outcomes":2,"min_true_fail":0}}' > "$SR_C/.doer/config.json"
+REPORT="$(sr_run --outcomes "$SR_ROOT/gamma.jsonl" "$SR_C")"
+assert_eq "shadow-report: min_true_fail 0 keeps the old rule" 'true' "$(rj '.repos.gamma.criterion.met')"
 rm -f "$SR_C/.doer/config.json"
 REPORT="$(sr_run "$SR_C")"
 assert_eq "shadow-report: no outcomes means min_outcomes fails, exit 0" '0' "$?"
-assert_eq "shadow-report: defaults apply without config" '["min_tickets","min_runtime_acs","min_outcomes"]' "$(rj '.repos.gamma.criterion.failed')"
-printf '%s\n' '{"shadow_exit":{"max_false_pass":0,"max_false_fail":0,"max_not_exercised_pct":10,"max_not_ok_pct":0,"min_tickets":1,"min_runtime_acs":1,"min_outcomes":0}}' > "$SR_C/.doer/config.json"
+assert_eq "shadow-report: defaults apply without config" '["min_tickets","min_runtime_acs","min_outcomes","min_true_fail"]' "$(rj '.repos.gamma.criterion.failed')"
+
+# --- DOER-36: the tester must have been right about failures ---
+SR_E="$(sr_repo epsilon)"
+for n in 1 2 3; do sr_stage4 "$SR_E" "E-$n" '["AC-1"]' '{"status":"ok","ac_verdicts":{"AC-1":"FAIL"},"evidence":{"AC-1":"bad"}}'; done
+printf '%s\n' '{"shadow_exit":{"min_tickets":3,"min_runtime_acs":3,"min_outcomes":2}}' > "$SR_E/.doer/config.json"
+printf '%s\n' '{"ticket":"E-1","ac":"AC-1","correct":"FAIL"}' '{"ticket":"E-2","ac":"AC-1","correct":"FAIL"}' > "$SR_ROOT/two.jsonl"
+{ cat "$SR_ROOT/two.jsonl"; echo '{"ticket":"E-3","ac":"AC-1","correct":"FAIL"}'; } > "$SR_ROOT/three.jsonl"
+REPORT="$(sr_run --outcomes "$SR_ROOT/three.jsonl" "$SR_E")"
+assert_eq "shadow-report: a tester that found 3 failures meets the rule" '[true,3,0]' \
+  "$(rj '.repos.epsilon | [.criterion.met,.true_fail,.criterion.missing_true_fail]')"
+REPORT="$(sr_run --outcomes "$SR_ROOT/two.jsonl" "$SR_E")"
+assert_eq "shadow-report: too few failures found says how many are missing" '[false,1]' "$(rj '.repos.epsilon.criterion | [.met,.missing_true_fail]')"
+
+printf '%s\n' '{"shadow_exit":{"max_false_pass":0,"max_false_fail":0,"max_not_exercised_pct":10,"max_not_ok_pct":0,"min_tickets":1,"min_runtime_acs":1,"min_outcomes":0,"min_true_fail":0}}' > "$SR_C/.doer/config.json"
 sr_stage4 "$SR_C" G-4 '["AC-1"]' '{"status":"failed","reason":"x"}'
 sr_stage4 "$SR_C" G-5 '["AC-1","AC-2"]' '{"status":"ok","ac_verdicts":{},"evidence":{},"seconds":1}'
 printf '%s\n' '{"ticket":"G-1","ac":"AC-1","correct":"FAIL"}' '{"ticket":"G-2","ac":"AC-1","correct":"PASS"}' '{"ticket":"G-2","ac":"AC-2","correct":"PASS"}' > "$SR_ROOT/gamma2.jsonl"

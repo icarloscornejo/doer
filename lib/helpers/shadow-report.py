@@ -9,8 +9,8 @@ import argparse, json, os, re, statistics, sys
 from typing import Any, Dict, List, Optional, Tuple
 
 # Placeholders: DOER-23 sets the real defaults. A repo overrides any of them under "shadow_exit" in .doer/config.json.
-DEFAULTS: Dict[str, float] = {"min_tickets": 10, "min_runtime_acs": 30, "min_outcomes": 10, "max_false_pass": 0,
-                              "max_false_fail": 2, "max_not_exercised_pct": 30, "max_not_ok_pct": 30}
+DEFAULTS: Dict[str, float] = {"min_tickets": 10, "min_runtime_acs": 30, "min_outcomes": 10, "min_true_fail": 3,
+                              "max_false_pass": 0, "max_false_fail": 2, "max_not_exercised_pct": 30, "max_not_ok_pct": 30}
 VERDICTS = ("PASS", "FAIL", "NOT_EXERCISED")
 
 
@@ -126,13 +126,16 @@ def criterion(stats: Dict[str, Any], limits: Dict[str, float]) -> Dict[str, Any]
         "min_tickets": stats["tickets"] >= limits["min_tickets"],
         "min_runtime_acs": stats["runtime_acs"] >= limits["min_runtime_acs"],
         "min_outcomes": stats["outcomes_checked"] >= limits["min_outcomes"],
+        "min_true_fail": stats["true_fail"] >= limits["min_true_fail"],
         "max_false_pass": stats["false_pass"] <= limits["max_false_pass"],
         "max_false_fail": stats["false_fail"] <= limits["max_false_fail"],
         "max_not_exercised_pct": percent(stats["NOT_EXERCISED"], stats["runtime_acs"]) <= limits["max_not_exercised_pct"],
         "max_not_ok_pct": percent(stats["not_ok"], stats["tickets"]) <= limits["max_not_ok_pct"],
     }
     failed = [name for name, passed in checks.items() if not passed]
-    return {"met": not failed, "failed": failed, "thresholds": limits}
+    return {"met": not failed, "failed": failed, "thresholds": limits,
+            "missing_true_fail": max(0, limits["min_true_fail"] - stats["true_fail"]),
+            "met_without_min_true_fail": not set(failed) - {"min_true_fail"}}
 
 
 def summarize(tickets: List[Dict[str, Any]], skipped: int, bad_limits: Dict[str, float]) -> Dict[str, Any]:
@@ -150,6 +153,7 @@ def summarize(tickets: List[Dict[str, Any]], skipped: int, bad_limits: Dict[str,
         "cost_per_ticket": round(sum(costs) / len(costs), 4) if costs else None,
         "outcomes_checked": sum(t.get("checked", 0) for t in tickets),
         "false_pass": sum(t.get("false_pass", 0) for t in tickets), "false_fail": sum(t.get("false_fail", 0) for t in tickets),
+        "true_fail": sum(t.get("true_fail", 0) for t in tickets),
         "not_applicable": total - len(tickets), "skipped": skipped}
     stats["criterion"] = criterion(stats, bad_limits)
     return stats
@@ -186,6 +190,7 @@ def main() -> None:
                     record["checked"] = record.get("checked", 0) + 1
                     record["false_pass"] = record.get("false_pass", 0) + (verdict == "PASS" and entry["correct"] == "FAIL")
                     record["false_fail"] = record.get("false_fail", 0) + (verdict == "FAIL" and entry["correct"] == "PASS")
+                    record["true_fail"] = record.get("true_fail", 0) + (verdict == "FAIL" and entry["correct"] == "FAIL")
             records.append(record)
         per_repo[name] = (records, skipped, thresholds(repo_dir))
     every = [record for records, _, _ in per_repo.values() for record in records]

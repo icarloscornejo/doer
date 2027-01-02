@@ -45,7 +45,7 @@ Mark stage 5 complete → Stage 6.
 1. Read `templates/mini-spike.md` (this skill's directory) and write `<artifacts_dir>/spike.md` (`artifacts_dir` from `bugfix.json`) in Jira wiki markup, filled from `signals`, `evidence`, the root cause, and `plan.spike_owner`.
 2. Iterate with the user on content and formatting; rewrite `spike.md` each round.
 3. **Entry-points refinement (2c).** If `entry_points_topic` is set and the root cause in `plan.root_cause` names a file not already in that topic's stored `paths`, ask once whether to add it (`entrypoints.sh save --topic <entry_points_topic> --paths <existing+new> --from <KEY>`). Skip silently when `entry_points_topic` is `null`, or the root-cause file is already covered.
-4. When satisfied, **ask** whether to post it as a Jira comment. Only on explicit yes:
+4. When `"${DOER_ROOT}/lib/helpers/jira.sh" config` says `comments: false`, do not ask and do not post: give the user the path of `spike.md` and go on with the close. Otherwise, when satisfied, **ask** whether to post it as a Jira comment. Only on explicit yes:
    ```bash
    "${DOER_ROOT}/lib/helpers/jira.sh" comment <KEY> "<artifacts_dir>/spike.md"
    ```
